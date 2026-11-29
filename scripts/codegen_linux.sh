@@ -11,7 +11,7 @@ cp game_data/default.xex app/assets/default.xex
 cp game_data/data.cpk app/assets/data.cpk
 
 # 1. Herramienta host rexglue
-cmake -S sdk -B sdk/build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S sdk -B sdk/build-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 cmake --build sdk/build-host --target rexglue --parallel
 
 REXGLUE="$(find sdk/build-host -type f -name rexglue -perm -u+x | head -1)"

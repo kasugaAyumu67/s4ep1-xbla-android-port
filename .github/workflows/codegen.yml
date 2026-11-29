@@ -20,7 +20,7 @@ jobs:
         run: bash scripts/fetch_game_data.sh game_data
 
       - name: Instalar dependencias
-        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake clang lld pkg-config libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake clang lld pkg-config libx11-dev libx11-xcb-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev
 
       # Caché 1: la herramienta rexglue ya compilada. Solo cambia si cambian los fuentes del SDK.
       - name: Caché de la herramienta rexglue

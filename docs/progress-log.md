@@ -2,6 +2,20 @@
 
 Newest first.
 
+## 2026-11-30 (evening): Mali device and swapchain work; 4 GB guest reservation fails (logcat 5)
+
+- Logcat 5 (POCO X8 Pro Max): Mali-G925-Immortalis MC11 accepted, memexport draws skipped as logged, Vulkan 1.3 device
+  created, swapchain 2772x1280 created (MAILBOX). Then "Unable to reserve the 4gb guest address space", "Runtime::Setup
+  failed: memory init failed", exit.
+- Cause: rex::memory::AndroidInitialize() (memory_posix.cpp) resolves ASharedMemory_create from libandroid.so. Nothing in
+  this SDK calls it, so the reservation falls back to /dev/ashmem, which Android disables for targetSdk 29 and up.
+  The ReXGlue Android fork (src/core/main_android.cpp) and NFSMW's docs/android.md describe the same failure and call
+  memory and thread AndroidInitialize from the app entry.
+- Change: app/src/android/s4_entry_android.cpp calls rex::memory::AndroidInitialize() and rex::thread::AndroidInitialize()
+  before RunWindowedAppMain. rex::filesystem::AndroidInitialize is declared but not defined in this SDK, so it is not called.
+- Also in this round: useLegacyPackaging in build.gradle.kts (as the fork's template does).
+- Not verified yet: the reservation, the first frame, and whether the guest runs on this device.
+
 ## 2026-11-30 (later): Mali-G925 has no vertexPipelineStoresAndAtomics; Android device kept
 
 - Logcat 3 (after the lookup fix): the plugin loads and Vulkan starts. Device 0 is "Mali-G925-Immortalis MC11" and it

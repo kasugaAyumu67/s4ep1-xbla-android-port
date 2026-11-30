@@ -11,6 +11,10 @@ Newest first.
   host library was copied into jniLibs. The workflow caches sdk/out, so it also comes back on every run.
 - Change: the script searches only app/build-android for those two libraries (libSDL3.so also sdk/build-android),
   and copy_lib refuses any library whose ELF machine is not AArch64 (readelf), so a wrong copy fails the build.
+- CI run (logs_125828731253): the build failed with "No se encontró librexruntime.so en el build de Android". The
+  SDK's Android build writes to sdk/out/linux-arm64 (the xenos plugin link line shows it); the host build is
+  sdk/out/linux-amd64. The script now searches app/build-android and sdk/out/linux-arm64 for the runtime, the plugin
+  and SDL3, and never sdk/out/linux-amd64.
 - Risk: if the Android build of the runtime is not under app/build-android, the build now fails with a clear error
   instead of copying a wrong file. The fix would then be to add that directory to the search.
 

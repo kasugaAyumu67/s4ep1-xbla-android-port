@@ -51,8 +51,9 @@ copy_lib() {
   echo "$name <- $src"
 }
 copy_lib libmain.so "$(find app/build-android -name libmain.so -type f | head -1)"
-copy_lib librexgpu-xenos.so "$(find app/build-android -name librexgpu-xenos.so -type f | head -1)"
-copy_lib librexruntime.so "$(find app/build-android -name librexruntime.so -type f | head -1)"
-copy_lib libSDL3.so "$(find app/build-android sdk/build-android -name libSDL3.so -type f | head -1)"
+copy_lib librexgpu-xenos.so "$(find app/build-android sdk/out/linux-arm64 -name librexgpu-xenos.so -type f | head -1)"
+# The SDK's Android build writes to sdk/out/linux-arm64 (the host build is sdk/out/linux-amd64, x86_64).
+copy_lib librexruntime.so "$(find app/build-android sdk/out/linux-arm64 -name librexruntime.so -type f | head -1)"
+copy_lib libSDL3.so "$(find app/build-android sdk/out/linux-arm64 sdk/build-android -name libSDL3.so -type f | head -1)"
 copy_lib libc++_shared.so "$NDK_LIBCXX"
 echo "Juego compilado para arm64-v8a."

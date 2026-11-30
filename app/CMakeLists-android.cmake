@@ -10,8 +10,12 @@ include(generated/rexglue.cmake)
 add_library(renut SHARED
     src/android/s4_app_android.cpp
     src/android/s4_entry_android.cpp
+    # The port menu (F8 on the PC, MENU on the touch pad) and the on-screen gamepad.
+    src/s4/s4_menu.cpp
+    src/android/s4_touch_pad.cpp
 )
 set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
+target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # The SDK's windowed-app entry (compiled into this library) uses SDL and imgui headers.
 target_link_libraries(renut PRIVATE SDL3::SDL3)

@@ -1,8 +1,6 @@
 name: Android (Sonic 4 NX) paso 1a
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

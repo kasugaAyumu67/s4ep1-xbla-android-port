@@ -3,6 +3,8 @@
 // The game runs in the SDK's windowed app loop (sdk/src/ui/windowed_app_main_sdl.cpp).
 #include <SDL3/SDL_main.h>
 
+#include <android/log.h>
+
 #include <string_view>
 
 namespace rex::ui {
@@ -11,5 +13,7 @@ int RunWindowedAppMain(std::string_view app_name, int argc, char** argv);
 
 int main(int argc, char* argv[]) {
   // The name the app registered with REX_DEFINE_APP in app/src/android/s4_app_android.cpp.
-  return rex::ui::RunWindowedAppMain("sonic4", argc, argv);
+  const int result = rex::ui::RunWindowedAppMain("sonic4", argc, argv);
+  __android_log_print(ANDROID_LOG_INFO, "S4ep1NX", "RunWindowedAppMain returned %d", result);
+  return result;
 }

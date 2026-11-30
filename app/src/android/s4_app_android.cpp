@@ -15,6 +15,10 @@
 #include <SDL3/SDL_system.h>
 
 #include <filesystem>
+#include <mutex>
+
+#include <android/log.h>
+#include <spdlog/sinks/base_sink.h>
 
 namespace {
 
@@ -24,6 +28,34 @@ vulkan_dynamic_rendering = false
 )";
 
 }  // namespace
+
+// Sends the runtime's log lines to logcat under the tag S4ep1NX, so they can be read with adb.
+class LogcatSink : public spdlog::sinks::base_sink<std::mutex> {
+ protected:
+  void sink_it_(const spdlog::details::log_msg& msg) override {
+    spdlog::memory_buf_t formatted;
+    formatter_->format(msg, formatted);
+    __android_log_print(Priority(msg.level), "S4ep1NX", "%.*s", static_cast<int>(formatted.size()),
+                        formatted.data());
+  }
+  void flush_() override {}
+
+ private:
+  static int Priority(spdlog::level::level_enum level) {
+    switch (level) {
+      case spdlog::level::trace:
+        return ANDROID_LOG_VERBOSE;
+      case spdlog::level::debug:
+        return ANDROID_LOG_DEBUG;
+      case spdlog::level::info:
+        return ANDROID_LOG_INFO;
+      case spdlog::level::warn:
+        return ANDROID_LOG_WARN;
+      default:
+        return ANDROID_LOG_ERROR;
+    }
+  }
+};
 
 class S4App : public rex::ReXApp {
  public:
@@ -38,6 +70,8 @@ class S4App : public rex::ReXApp {
 
  protected:
   std::string_view BuiltInConfig() const override { return kAndroidBuiltInConfig; }
+
+  void OnPostInitLogging() override { rex::AddSink(std::make_shared<LogcatSink>()); }
 
   // Every root lives in the app's internal storage. The game is imported there (MainActivity: getFilesDir()/game_root).
   void OnConfigurePaths(rex::PathConfig& paths) override {

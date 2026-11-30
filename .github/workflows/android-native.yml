@@ -24,7 +24,7 @@ jobs:
           sudo apt-get update
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
           sudo bash /tmp/llvm.sh 20
-          sudo apt-get install -y ninja-build cmake lld-20 pkg-config python3-xxhash libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev
+          sudo apt-get install -y ninja-build cmake lld-20 pkg-config libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev
 
       - name: Caché de la herramienta rexglue
         uses: actions/cache@v4
@@ -48,13 +48,6 @@ jobs:
 
       - name: Codegen (host)
         run: bash scripts/codegen_linux.sh
-
-      - name: Volcado de shaders (data.cpk y default.xex)
-        # Renut's shader cache is built from these containers (app/cmake/banjo_renut_gpu.cmake reads out/renut_shader_dump).
-        run: |
-          python3 -I tools/s4_cpk_shaders.py --cpk game_data/data.cpk --out out/renut_shader_dump
-          python3 -I tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump
-          echo "Shaders en out/renut_shader_dump: $(ls out/renut_shader_dump | wc -l)"
 
       - name: Instalar NDK 28, CMake 3.31.6 y plataforma Android 35
         uses: android-actions/setup-android@v3

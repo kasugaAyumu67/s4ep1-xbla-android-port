@@ -6,15 +6,15 @@
 cmake_minimum_required(VERSION 3.25)
 project(renut LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 # Android: the game is the small project in CMakeLists-android.cmake (Xenos GPU plugin, Vulkan, the sonic4 reference's
 # layout). Renut is not built for Android. ANDROID is set by the NDK toolchain, so this check follows project().
 if(ANDROID)
     include(${CMAKE_CURRENT_LIST_DIR}/CMakeLists-android.cmake)
     return()
 endif()
-
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # banjo-nx (from peggle2-nx, 2026-10-13): -mearly-ra=none for everything compiled for the console. devkitA64 GCC 16.1
 # runs an AArch64 "early register allocation" pass at -O2 and above (-mearly-ra=all). In Peggle 2's console build it

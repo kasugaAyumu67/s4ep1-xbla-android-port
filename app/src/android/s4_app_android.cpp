@@ -14,6 +14,9 @@
 
 #include <SDL3/SDL_system.h>
 
+#include "android/s4_touch_pad.h"
+#include "s4/s4_menu.h"
+
 #include <filesystem>
 #include <mutex>
 
@@ -25,6 +28,7 @@ namespace {
 constexpr std::string_view kAndroidBuiltInConfig = R"(
 gpu_plugin = "xenos"
 vulkan_dynamic_rendering = false
+input_backend = "sdl"
 )";
 
 }  // namespace
@@ -70,6 +74,14 @@ class S4App : public rex::ReXApp {
 
  protected:
   std::string_view BuiltInConfig() const override { return kAndroidBuiltInConfig; }
+
+  // The on-screen gamepad (MENU button opens the port menu). The port menu has the pad while it is open.
+  bool AppOverlayOpen() const override { return s4::MenuOpen(); }
+
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool) {});
+    s4::touch::Register(window(), drawer, immediate_drawer());
+  }
 
   void OnPostInitLogging() override { rex::AddSink(std::make_shared<LogcatSink>()); }
 

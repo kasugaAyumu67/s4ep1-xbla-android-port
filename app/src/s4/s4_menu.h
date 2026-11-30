@@ -14,4 +14,6 @@ namespace s4 {
 void RegisterMenu(rex::ui::ImGuiDrawer* drawer, const std::filesystem::path& config_path,
                   std::function<void(bool)> set_fps);
 bool MenuOpen();  // the gamepad goes to the menu while it is open (ReXApp::AppOverlayOpen)
+// Opens or closes the menu: F8 on the PC, and the MENU button of the touch pad on Android.
+void ToggleMenu();
 }  // namespace s4

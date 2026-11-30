@@ -36,7 +36,7 @@
 
 #include <rex/ui/surface_mac.h>
 #elif REX_PLATFORM_ANDROID
-// Android has no X11 or Wayland. Its surfaces are ANativeWindow ones, made outside this file.
+#include <rex/ui/surface_android.h>
 #else
 #include <X11/Xlib-xcb.h>
 #include <rex/ui/surface_gnulinux.h>
@@ -408,7 +408,15 @@ std::unique_ptr<Surface> WindowSDL::CreateSurfaceImpl(Surface::TypeFlags allowed
     }
   }
 #elif REX_PLATFORM_ANDROID
-  // TODO(android): UI window surface from ANativeWindow. Until then the UI presenter gets none.
+  // SDL owns the window (SDLActivity). The ANativeWindow it made is the presentation target.
+  SDL_PropertiesID props = SDL_GetWindowProperties(sdl_window_);
+  if (allowed_types & Surface::kTypeFlag_AndroidNativeWindow) {
+    auto* native_window = static_cast<ANativeWindow*>(
+        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
+    if (native_window) {
+      return std::make_unique<AndroidNativeWindowSurface>(native_window);
+    }
+  }
 #else
   SDL_PropertiesID props = SDL_GetWindowProperties(sdl_window_);
   if (allowed_types & Surface::kTypeFlag_WaylandSurface) {

@@ -22,13 +22,12 @@
             </intent-filter>
         </activity>
 
-        <!-- El juego: NativeActivity carga libs4ep1.so. -->
+        <!-- El juego: SDLActivity carga SDL3 y libs4ep1.so. -->
         <activity
             android:name=".GameActivity"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:screenOrientation="sensorLandscape"
             android:exported="false">
-            <meta-data android:name="android.app.lib_name" android:value="s4ep1" />
         </activity>
     </application>
 </manifest>

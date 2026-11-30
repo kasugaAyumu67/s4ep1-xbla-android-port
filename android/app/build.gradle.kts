@@ -23,6 +23,13 @@ android {
         release { isMinifyEnabled = false }
     }
 
+    // SDL3's Java glue (org.libsdl.app), taken from the copy in sdk/thirdparty.
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("src/main/java", "../../sdk/thirdparty/sdl3/android-project/app/src/main/java")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

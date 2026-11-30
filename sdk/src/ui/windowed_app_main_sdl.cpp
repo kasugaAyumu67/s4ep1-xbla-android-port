@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <rex/cvar.h>
@@ -36,7 +37,18 @@
 
 namespace {
 
-int RunWindowedApp(int argc, char** argv) {
+// Desktop builds have one app per executable. Android builds the game as a library, where the app registers itself
+// under its name (REX_DEFINE_APP), so the name picks it.
+rex::ui::WindowedApp::Creator SelectWindowedAppCreator(std::string_view app_name) {
+#if XE_UI_WINDOWED_APPS_IN_LIBRARY
+  return rex::ui::WindowedApp::GetCreator(std::string(app_name));
+#else
+  (void)app_name;
+  return rex::ui::GetWindowedAppCreator();
+#endif
+}
+
+int RunWindowedApp(int argc, char** argv, std::string_view app_name) {
   auto remaining = rex::cvar::Init(argc, argv);
   rex::cvar::ApplyEnvironment();
   rex::InitLoggingEarly();
@@ -55,7 +67,9 @@ int RunWindowedApp(int argc, char** argv) {
     }
 #endif
 
-    std::unique_ptr<rex::ui::WindowedApp> app = rex::ui::GetWindowedAppCreator()(app_context);
+    const rex::ui::WindowedApp::Creator creator = SelectWindowedAppCreator(app_name);
+    assert_true(creator != nullptr);
+    std::unique_ptr<rex::ui::WindowedApp> app = creator(app_context);
 
     // Match remaining positional args to the app's expected options.
     const auto& option_names = app->GetPositionalOptions();
@@ -106,8 +120,8 @@ namespace rex::ui {
 
 // Android: the game's SDL_main (app/src/android/s4_entry_android.cpp) calls this, because SDLActivity
 // loads the game library and not this one. Desktop builds keep main() below.
-int RunWindowedAppMain(int argc, char** argv) {
-  return RunWindowedApp(argc, argv);
+int RunWindowedAppMain(std::string_view app_name, int argc, char** argv) {
+  return RunWindowedApp(argc, argv, app_name);
 }
 
 }  // namespace rex::ui
@@ -131,13 +145,13 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev, LPWSTR comman
   for (auto& s : utf8_args) {
     argv_ptrs.push_back(s.data());
   }
-  return RunWindowedApp(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
+  return RunWindowedApp(static_cast<int>(argv_ptrs.size()), argv_ptrs.data(), std::string_view());
 }
 
 #elif !REX_PLATFORM_ANDROID
 
 int main(int argc, char* argv[]) {
-  return RunWindowedApp(argc, argv);
+  return RunWindowedApp(argc, argv, std::string_view());
 }
 
 #endif

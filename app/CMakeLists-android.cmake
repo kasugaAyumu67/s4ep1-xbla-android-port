@@ -13,4 +13,8 @@ add_library(renut SHARED
 )
 set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
 
+# The SDK's windowed-app entry (compiled into this library) uses SDL and imgui headers.
+target_link_libraries(renut PRIVATE SDL3::SDL3)
+target_include_directories(renut PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
+
 rexglue_setup_target(renut GPU_PLUGINS xenos)

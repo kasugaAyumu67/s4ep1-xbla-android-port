@@ -17,6 +17,7 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <string_view>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -420,6 +421,20 @@ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
   closedir(dir);
   return result;
 }
+
+#if REX_PLATFORM_ANDROID
+// content:// URIs are opened through the app's ContentResolver (Java/JNI). The game reads from the app's
+// internal storage, so nothing calls these yet. Until a JNI bridge exists, they report failure.
+bool IsAndroidContentUri(const std::string_view source) {
+  return source.substr(0, 10) == "content://";
+}
+
+int OpenAndroidContentFileDescriptor(const std::string_view uri, const char* mode) {
+  (void)mode;
+  REXLOG_WARN("content URI not supported yet: {}", std::string(uri));
+  return -1;
+}
+#endif  // REX_PLATFORM_ANDROID
 
 }  // namespace filesystem
 }  // namespace rex

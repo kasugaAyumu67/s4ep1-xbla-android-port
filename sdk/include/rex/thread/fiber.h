@@ -14,9 +14,18 @@
 #include <rex/platform.h>
 #include <cstddef>
 
+// Which backend this host uses. Horizon (newlib) and Android/bionic on arm64 have no working
+// ucontext (no getcontext/makecontext/swapcontext), so both switch with the AAPCS64 assembly in
+// fiber_switch.cpp. Everything else keeps the ucontext backend in fiber_posix.cpp.
+#if REX_PLATFORM_SWITCH || (REX_PLATFORM_ANDROID && defined(__aarch64__))
+#define REX_FIBER_ASM 1
+#else
+#define REX_FIBER_ASM 0
+#endif
+
 // Switch goes before Linux on purpose: platform.h turns on both, and
 // Horizon has no <ucontext.h>.
-#if REX_PLATFORM_SWITCH
+#if REX_FIBER_ASM
 #include <cstdint>
 #include <vector>
 #elif REX_PLATFORM_LINUX || REX_PLATFORM_MAC
@@ -30,7 +39,7 @@
 #include <vector>
 #endif
 
-#if REX_PLATFORM_SWITCH
+#if REX_FIBER_ASM
 /// First C++ code that runs on a new Horizon fiber. It is called by the
 /// assembly trampoline in fiber_switch.cpp, and never returns.
 extern "C" [[noreturn]] void rex_fiber_trampoline(void);
@@ -67,7 +76,7 @@ struct Fiber {
 #if REX_PLATFORM_WIN32
   void* handle_ = nullptr;
   bool is_thread_fiber_ = false;
-#elif REX_PLATFORM_SWITCH
+#elif REX_FIBER_ASM
  public:
   /// Registers AAPCS64 requires the callee to preserve. They are all that needs saving in a
   /// cooperative context switch: the compiler has already saved the volatile ones before calling

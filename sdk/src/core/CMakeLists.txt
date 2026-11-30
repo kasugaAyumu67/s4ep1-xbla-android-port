@@ -104,6 +104,12 @@ elseif(UNIX)
     )
 endif()
 
+# Android arm64: bionic has no usable getcontext/makecontext/swapcontext, so fibers use the
+# same AAPCS64 assembly as Switch (fiber_switch.cpp). fiber_posix.cpp compiles to nothing there.
+if(ANDROID)
+    target_sources(rexcore PRIVATE fiber_switch.cpp)
+endif()
+
 # Xenos data-format layer (stateless; headers under include/rex/graphics/).
 # The GPU emulation consuming it lives in the rexgpu-xenos plugin.
 target_sources(rexcore PRIVATE

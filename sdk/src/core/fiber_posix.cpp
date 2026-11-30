@@ -17,9 +17,9 @@
 #endif
 
 #include <rex/platform.h>
-#if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
-
 #include <rex/thread/fiber.h>
+
+#if (REX_PLATFORM_LINUX || REX_PLATFORM_MAC) && !REX_FIBER_ASM
 
 #include <cassert>
 
@@ -51,7 +51,7 @@ Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
   f->context_.uc_stack.ss_sp = f->stack_.data();
   f->context_.uc_stack.ss_size = f->stack_.size();
   f->context_.uc_link = nullptr;
-  // Trampoline reads entry_/arg_ from tls_current_ — no pointer splitting needed.
+  // Trampoline reads entry_/arg_ from tls_current_ - no pointer splitting needed.
   makecontext(&f->context_, &Fiber::Trampoline, 0);
   return f;
 }
@@ -81,4 +81,4 @@ void Fiber::Destroy() {
 
 }  // namespace rex::thread
 
-#endif  // REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+#endif  // (REX_PLATFORM_LINUX || REX_PLATFORM_MAC) && !REX_FIBER_ASM

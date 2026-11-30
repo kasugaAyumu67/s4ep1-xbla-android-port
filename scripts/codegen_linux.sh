@@ -14,7 +14,7 @@ cp game_data/data.cpk app/assets/data.cpk
 cmake -S sdk -B sdk/build-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_C_FLAGS=-mssse3 -DCMAKE_CXX_FLAGS=-mssse3
 cmake --build sdk/build-host --target rexglue --parallel
 
-REXGLUE="$(find sdk/build-host -type f -name rexglue -perm -u+x | head -1)"
+REXGLUE="$(find sdk/out sdk/build-host -type f -name rexglue -perm -u+x 2>/dev/null | head -1)"
 [ -n "$REXGLUE" ] || { echo "::error::No se encontró el binario rexglue"; exit 1; }
 echo "rexglue en $REXGLUE"
 

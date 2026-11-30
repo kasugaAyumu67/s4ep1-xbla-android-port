@@ -31,7 +31,9 @@ jobs:
       - name: Caché de la herramienta rexglue
         uses: actions/cache@v4
         with:
-          path: sdk/build-host
+          path: |
+            sdk/build-host
+            sdk/out
           key: rexglue-host-llvm20-${{ runner.os }}-${{ hashFiles('sdk/**/*.cpp', 'sdk/**/*.h', 'sdk/**/*.hpp', 'sdk/**/CMakeLists.txt', 'sdk/**/*.cmake') }}
           restore-keys: |
             rexglue-host-llvm20-${{ runner.os }}-

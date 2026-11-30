@@ -53,10 +53,14 @@ jobs:
       - name: Instalar NDK 27 y CMake
         uses: android-actions/setup-android@v3
         with:
-          packages: 'ndk;27.0.12077973 cmake;3.22.1'
+          packages: 'ndk;28.2.13676358 cmake;3.31.6'
 
       - name: Compilar rexruntime para arm64 Android
-        run: ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.0.12077973" bash scripts/android_sdk_build.sh
+        # CMake del SDK de Android (3.31.6): el SDK de ReXGlue pide 3.25 o mas.
+        run: |
+          export PATH="$ANDROID_SDK_ROOT/cmake/3.31.6/bin:$PATH"
+          cmake --version
+          ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/28.2.13676358" bash scripts/android_sdk_build.sh
 
       - name: Subir logs de compilación Android
         if: always()

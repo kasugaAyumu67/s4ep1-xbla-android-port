@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 2026-11-30 (night): APK ships an x86_64 librexruntime.so (logcat 6, dlopen failed)
+
+- Logcat 6: the app starts, then the SDL error dialog: "dlopen failed: .../lib/arm64/librexruntime.so is for EM_X86_64
+  (62) instead of EM_AARCH64 (183)". The 4 GB reservation step is not reached: the app never gets to run the game.
+- Cause: scripts/android_game_build.sh searched "app/build-android sdk/out" for librexruntime.so and librexgpu-xenos.so.
+  sdk/out holds the host build of the SDK (x86_64, with the codegen tool), and find returns the first match, so the
+  host library was copied into jniLibs. The workflow caches sdk/out, so it also comes back on every run.
+- Change: the script searches only app/build-android for those two libraries (libSDL3.so also sdk/build-android),
+  and copy_lib refuses any library whose ELF machine is not AArch64 (readelf), so a wrong copy fails the build.
+- Risk: if the Android build of the runtime is not under app/build-android, the build now fails with a clear error
+  instead of copying a wrong file. The fix would then be to add that directory to the search.
+
 ## 2026-11-30 (evening): Mali device and swapchain work; 4 GB guest reservation fails (logcat 5)
 
 - Logcat 5 (POCO X8 Pro Max): Mali-G925-Immortalis MC11 accepted, memexport draws skipped as logged, Vulkan 1.3 device

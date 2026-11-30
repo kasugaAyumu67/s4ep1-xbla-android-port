@@ -37,15 +37,22 @@ tail -n 15 out/android_game_build.log
 NDK_LIBCXX="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -name libc++_shared.so -path "*aarch64-linux-android*" | head -1)"
 JNI="android/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$JNI"
+# Only the Android build tree is searched: sdk/out holds the host (x86_64) build of the SDK, including the codegen tool.
+# A library picked from there is x86_64 and the app dies at dlopen ("is for EM_X86_64 instead of EM_AARCH64").
 copy_lib() {
   local name="$1" src="$2"
-  [ -n "$src" ] || { echo "::error::No se encontró $name"; exit 1; }
+  [ -n "$src" ] || { echo "::error::No se encontró $name en el build de Android"; exit 1; }
+  if ! readelf -h "$src" 2>/dev/null | grep -q "Machine:.*AArch64"; then
+    echo "::error::$name no es AArch64: $src"
+    readelf -h "$src" 2>/dev/null | grep "Machine" || true
+    exit 1
+  fi
   cp "$src" "$JNI/$name"
   echo "$name <- $src"
 }
 copy_lib libmain.so "$(find app/build-android -name libmain.so -type f | head -1)"
-copy_lib librexgpu-xenos.so "$(find app/build-android sdk/out -name librexgpu-xenos.so -type f | head -1)"
-copy_lib librexruntime.so "$(find app/build-android sdk/out -name librexruntime.so -type f | head -1)"
-copy_lib libSDL3.so "$(find app/build-android sdk/out sdk/build-android -name libSDL3.so -type f | head -1)"
+copy_lib librexgpu-xenos.so "$(find app/build-android -name librexgpu-xenos.so -type f | head -1)"
+copy_lib librexruntime.so "$(find app/build-android -name librexruntime.so -type f | head -1)"
+copy_lib libSDL3.so "$(find app/build-android sdk/build-android -name libSDL3.so -type f | head -1)"
 copy_lib libc++_shared.so "$NDK_LIBCXX"
 echo "Juego compilado para arm64-v8a."

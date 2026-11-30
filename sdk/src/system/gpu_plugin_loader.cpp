@@ -22,6 +22,10 @@
 #include <rex/platform.h>
 #include <rex/platform/dynlib.h>
 
+#if REX_PLATFORM_ANDROID
+#include <dlfcn.h>
+#endif
+
 namespace rex::system {
 
 namespace {
@@ -92,12 +96,30 @@ std::unique_ptr<IGraphicsSystem> LoadGpuPlugin(std::string_view name, std::strin
 
 #else
 
+// Where the plugin is looked for. On Android the executable is app_process (/system/bin, read-only), so the folder
+// of the executable never holds the plugin. The APK packages librexgpu-xenos.so next to librexruntime.so and libmain.so
+// in lib/<abi>/, so the search starts in the folder of the library that holds this code, and falls back to the
+// executable folder everywhere else (and on Android when the library folder has no plugin).
+std::filesystem::path FindPluginPath(std::string_view name) {
+  const std::string file = PluginFileName(name);
+#if REX_PLATFORM_ANDROID
+  Dl_info info{};
+  if (dladdr(reinterpret_cast<void*>(&FindPluginPath), &info) && info.dli_fname != nullptr) {
+    auto candidate = std::filesystem::path(info.dli_fname).parent_path() / file;
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+  }
+#endif
+  return rex::filesystem::GetExecutableFolder() / file;
+}
+
 std::unique_ptr<IGraphicsSystem> LoadGpuPlugin(std::string_view name, std::string_view backend) {
-  auto path = rex::filesystem::GetExecutableFolder() / PluginFileName(name);
+  auto path = FindPluginPath(name);
   if (!std::filesystem::exists(path)) {
     REXSYS_ERROR(
-        "GPU plugin '{}' not found at {}. Stage it next to the executable "
-        "(GPU_PLUGINS {} in rexglue_configure_target).",
+        "GPU plugin '{}' not found at {}. Stage it next to the runtime library or the executable "
+        "(GPU_PLUGINS {} in rexglue_setup_target).",
         name, path.string(), name);
     return nullptr;
   }

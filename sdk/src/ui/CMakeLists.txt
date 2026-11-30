@@ -86,8 +86,9 @@ elseif(APPLE)
         surface_mac.cpp
     )
 elseif(ANDROID)
-    # ANativeWindow surfaces are not in this list yet (see window_sdl.cpp).
-    set(REXUI_PLATFORM_SOURCES)
+    set(REXUI_PLATFORM_SOURCES
+        surface_android.cpp
+    )
 else()
     set(REXUI_PLATFORM_SOURCES
         surface_gnulinux.cpp
@@ -181,6 +182,10 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
     )
 elseif(APPLE)
     target_link_libraries(rexui PRIVATE "-framework CoreFoundation")
+elseif(ANDROID)
+    # ANativeWindow_getWidth/Height, and the Vulkan Android surface type used by vulkan_presenter.cpp.
+    target_link_libraries(rexui PUBLIC android)
+    target_compile_definitions(rexui PUBLIC VK_USE_PLATFORM_ANDROID_KHR)
 endif()
 
 if(WIN32)

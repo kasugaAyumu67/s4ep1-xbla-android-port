@@ -288,7 +288,7 @@ add_subdirectory(src/audio)
 add_subdirectory(src/graphics)
 add_subdirectory(src/system)
 add_subdirectory(src/kernel)
-if(NOT REXGLUE_PLATFORM_SWITCH)
+if(NOT REXGLUE_PLATFORM_SWITCH AND NOT ANDROID)
     # Host tools. Code generation runs on the PC; a Switch build compiles its
     # output.
     add_subdirectory(src/codegen)

@@ -102,6 +102,16 @@ std::vector<std::string> WideArgsToUtf8(int argc, wchar_t** wargv) {
 
 }  // namespace
 
+namespace rex::ui {
+
+// Android: the game's SDL_main (app/src/android/s4_entry_android.cpp) calls this, because SDLActivity
+// loads the game library and not this one. Desktop builds keep main() below.
+int RunWindowedAppMain(int argc, char** argv) {
+  return RunWindowedApp(argc, argv);
+}
+
+}  // namespace rex::ui
+
 #if REX_PLATFORM_WIN32
 
 int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev, LPWSTR command_line,
@@ -124,7 +134,7 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev, LPWSTR comman
   return RunWindowedApp(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
 }
 
-#else
+#elif !REX_PLATFORM_ANDROID
 
 int main(int argc, char* argv[]) {
   return RunWindowedApp(argc, argv);

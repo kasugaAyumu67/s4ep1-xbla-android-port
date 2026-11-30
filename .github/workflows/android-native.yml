@@ -1,4 +1,4 @@
-name: Android nativo (Sonic 4 NX) paso 1b.2
+name: Android nativo (Sonic 4 NX) paso 2
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   android-native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -24,9 +24,8 @@ jobs:
           sudo apt-get update
           wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
           sudo bash /tmp/llvm.sh 20
-          sudo apt-get install -y ninja-build cmake lld-20 pkg-config libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev
+          sudo apt-get install -y ninja-build cmake lld-20 pkg-config python3-xxhash libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev
 
-      # Mismas cachés que el workflow de codegen: si ya corrió, esto va rápido.
       - name: Caché de la herramienta rexglue
         uses: actions/cache@v4
         with:
@@ -50,17 +49,40 @@ jobs:
       - name: Codegen (host)
         run: bash scripts/codegen_linux.sh
 
-      - name: Instalar NDK 27 y CMake
+      - name: Volcado de shaders (data.cpk y default.xex)
+        # Renut's shader cache is built from these containers (app/cmake/banjo_renut_gpu.cmake reads out/renut_shader_dump).
+        run: |
+          python3 -I tools/s4_cpk_shaders.py --cpk game_data/data.cpk --out out/renut_shader_dump
+          python3 -I tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump
+          echo "Shaders en out/renut_shader_dump: $(ls out/renut_shader_dump | wc -l)"
+
+      - name: Instalar NDK 28, CMake 3.31.6 y plataforma Android 35
         uses: android-actions/setup-android@v3
         with:
-          packages: 'ndk;28.2.13676358 cmake;3.31.6'
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358 cmake;3.31.6'
 
-      - name: Compilar rexruntime para arm64 Android
-        # CMake del SDK de Android (3.31.6): el SDK de ReXGlue pide 3.25 o mas.
+      - name: Compilar el juego para arm64 Android
         run: |
           export PATH="$ANDROID_SDK_ROOT/cmake/3.31.6/bin:$PATH"
           cmake --version
-          ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/28.2.13676358" bash scripts/android_sdk_build.sh
+          ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/28.2.13676358" bash scripts/android_game_build.sh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
+
+      - name: Generar wrapper de Gradle 8.11.1
+        working-directory: android
+        run: gradle wrapper --gradle-version 8.11.1
+
+      - name: Compilar APK de depuración
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Subir logs de compilación Android
         if: always()
@@ -68,7 +90,12 @@ jobs:
         with:
           name: android-native-logs
           path: |
-            out/android_configure.log
-            out/android_build.log
-            out/codegen.log
+            out/*.log
           if-no-files-found: ignore
+
+      - name: Subir APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s4ep1-nx-apk
+          path: android/app/build/outputs/apk/debug/*.apk

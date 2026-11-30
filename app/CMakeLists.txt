@@ -153,8 +153,14 @@ else()
     list(APPEND RENUT_SOURCES src/renut_engine/mnk_controls_switch.cpp src/me/me_pc_stubs.cpp)
 endif()
 
-if(WIN32)
-list(APPEND RENUT_SOURCES icon/app.rc)
+if(ANDROID)
+    # S4ep1-nx (Android): SDLActivity loads libs4ep1.so and calls SDL_main (src/android/s4_entry_android.cpp).
+    list(APPEND RENUT_SOURCES src/android/s4_entry_android.cpp)
+    add_library(renut SHARED ${RENUT_SOURCES})
+    set_target_properties(renut PROPERTIES OUTPUT_NAME s4ep1 PREFIX "lib" SUFFIX ".so")
+    target_link_libraries(renut PRIVATE SDL3::SDL3)
+elseif(WIN32)
+    list(APPEND RENUT_SOURCES icon/app.rc)
     add_executable(renut WIN32 ${RENUT_SOURCES})
 else()
     add_executable(renut ${RENUT_SOURCES})
@@ -163,7 +169,11 @@ endif()
 # GPU_PLUGINS stages the emulated-GPU backend (rexgpu-xenos.dll) next to the exe.
 # It is only used when the gpu_plugin cvar is "xenos"; empty means no GPU at all
 # (the game runs but the screen stays black).
-rexglue_setup_target(renut GPU_PLUGINS xenos)
+if(ANDROID)
+    rexglue_setup_target(renut)
+else()
+    rexglue_setup_target(renut GPU_PLUGINS xenos)
+endif()
 
 # TFU-nx (2026-11-12): the build stamp header, rewritten on every build when its text changes (a custom target with no
 # output file always runs).

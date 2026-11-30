@@ -16,12 +16,15 @@ set(RENUT_ASSETS_DIR "${CMAKE_SOURCE_DIR}/assets" CACHE PATH "Game assets (defau
 # Renut's XenosRecomp is built as an ExternalProject (gpu.cmake): it gets this build's whole host toolchain, not only
 # the compiler paths (tools/renut_gpu_import.py adds the variable to gpu.cmake). On the PC, clang for the MSVC ABI.
 set(BANJO_RENUT_XENOS_RECOMP_ARGS "")
+# Android: the toolchain's target and sysroot flags are for the device. XenosRecomp runs on the host.
+if(NOT ANDROID)
 foreach(_banjo_var CMAKE_C_COMPILER_TARGET CMAKE_CXX_COMPILER_TARGET CMAKE_LINKER_TYPE CMAKE_C_FLAGS CMAKE_CXX_FLAGS
                    CMAKE_AR CMAKE_RC_COMPILER CMAKE_MT)
     if(DEFINED ${_banjo_var} AND NOT "${${_banjo_var}}" STREQUAL "")
         list(APPEND BANJO_RENUT_XENOS_RECOMP_ARGS "-D${_banjo_var}=${${_banjo_var}}")
     endif()
 endforeach()
+endif()
 
 # Renut's SDK exports o1heap as rex::o1heap; banjo-nx's SDK fork names it o1heap.
 if(TARGET o1heap AND NOT TARGET rex::o1heap)

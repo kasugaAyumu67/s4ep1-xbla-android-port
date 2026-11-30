@@ -3,7 +3,6 @@ plugins { id("com.android.application") }
 android {
     namespace = "com.s4ep1.nx"
     compileSdk = 35
-    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.s4ep1.nx"
@@ -12,21 +11,18 @@ android {
         versionCode = 1
         versionName = "0.1.0-paso1"
         ndk { abiFilters += listOf("arm64-v8a") }
-        externalNativeBuild { cmake { cppFlags += "-std=c++20" } }
-    }
-
-    externalNativeBuild {
-        cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
     }
 
     buildTypes {
         release { isMinifyEnabled = false }
     }
 
-    // SDL3's Java glue (org.libsdl.app), taken from the copy in sdk/thirdparty.
+    // SDL3's Java glue (org.libsdl.app), from the copy in sdk/thirdparty.
+    // libSDL3.so, librexruntime.so and libs4ep1.so go into src/main/jniLibs (scripts/android_game_build.sh).
     sourceSets {
         getByName("main") {
             java.srcDirs("src/main/java", "../../sdk/thirdparty/sdl3/android-project/app/src/main/java")
+            jniLibs.srcDirs("src/main/jniLibs")
         }
     }
 

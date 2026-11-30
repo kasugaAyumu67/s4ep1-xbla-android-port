@@ -209,6 +209,8 @@ void Sync(const Layout& L, Clock::time_point now) {
   int16_t ly = 0;
   ComputeOutput(L, now, buttons, lx, ly);
   if (buttons == g_sent_buttons && lx == g_sent_lx && ly == g_sent_ly) return;
+  REXLOG_INFO("[pad] botones 0x{:04x} stick {},{} dedos {} menu {}", buttons, lx, ly, g_pointers.size(),
+              s4::MenuOpen());
   if (!EnsureAttached()) return;
 
   for (int i = 0; i < kButtonCount; ++i) {
@@ -233,6 +235,7 @@ void CheckHold(Clock::time_point now) {
   for (Pointer& p : g_pointers) {
     if (p.area == Area::kPause && !p.long_fired && now - p.down >= kHoldMenu) {
       p.long_fired = true;
+      REXLOG_INFO("[pad] pausa mantenida: menu del puerto");
       s4::ToggleMenu();
     }
   }
@@ -336,6 +339,8 @@ class TouchListener final : public rex::ui::WindowInputListener {
     switch (action) {
       case rex::ui::TouchEvent::Action::kDown: {
         const Area area = HitTest(L, x, y);
+        REXLOG_INFO("[pad] baja id {} zona {} en {:.0f},{:.0f} (pantalla {:.0f}x{:.0f})", id,
+                    static_cast<int>(area), x, y, L.w, L.h);
         if (area != Area::kNone && g_pointers.size() < kMaxPointers) {
           Pointer p;
           p.id = id;
@@ -362,6 +367,7 @@ class TouchListener final : public rex::ui::WindowInputListener {
           const bool quick_tap = action == rex::ui::TouchEvent::Action::kUp && now - it->down < kTapMax;
           if (it->area == Area::kPause && !it->long_fired && quick_tap) {
             g_pulse_until = now + kStartPulse;
+            REXLOG_INFO("[pad] pausa: START (toque corto)");
           }
           g_pointers.erase(it);
         }

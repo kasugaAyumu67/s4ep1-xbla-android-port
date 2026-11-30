@@ -8,20 +8,27 @@
         android:label="Sonic 4"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:hasCode="false"
         android:allowBackup="false"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
+        <!-- Pantalla de importación: pide el .zip del juego la primera vez. -->
         <activity
-            android:name="android.app.NativeActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:name=".MainActivity"
             android:screenOrientation="sensorLandscape"
             android:exported="true">
-            <meta-data android:name="android.app.lib_name" android:value="s4ep1" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- El juego: NativeActivity carga libs4ep1.so. -->
+        <activity
+            android:name=".GameActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:screenOrientation="sensorLandscape"
+            android:exported="false">
+            <meta-data android:name="android.app.lib_name" android:value="s4ep1" />
         </activity>
     </application>
 </manifest>

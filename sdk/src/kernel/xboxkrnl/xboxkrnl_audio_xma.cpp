@@ -19,6 +19,7 @@
 
 #include <rex/assert.h>
 #include <rex/audio/audio_system.h>
+#include <rex/audio/xma/atomic_word.h>
 #include <rex/audio/xma/decoder.h>
 #include <rex/kernel/xboxkrnl/private.h>
 #include <chrono>
@@ -228,12 +229,11 @@ u32 XMASetLoopData_entry(mapped_void context_ptr, ppc_ptr_t<XMA_LOOP_DATA> loop_
   auto* context = reinterpret_cast<uint32_t*>(context_ptr.host_address());
   for (int i = 0; i < kContextWords; ++i) {
     if (!mask[i]) continue;
-    std::atomic_ref<uint32_t> word(context[i]);
-    uint32_t old_be = word.load(std::memory_order_relaxed);
+    uint32_t old_be = AtomicLoadWord(&context[i], std::memory_order_relaxed);
     uint32_t new_be;
     do {
       new_be = rex::byte_swap((rex::byte_swap(old_be) & ~mask[i]) | (wanted[i] & mask[i]));
-    } while (!word.compare_exchange_weak(old_be, new_be, std::memory_order_acq_rel));
+    } while (!AtomicCompareExchangeWeakWord(&context[i], old_be, new_be, std::memory_order_acq_rel));
   }
   return 0;
 }

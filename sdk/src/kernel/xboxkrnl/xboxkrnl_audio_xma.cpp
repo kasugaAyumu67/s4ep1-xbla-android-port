@@ -229,11 +229,11 @@ u32 XMASetLoopData_entry(mapped_void context_ptr, ppc_ptr_t<XMA_LOOP_DATA> loop_
   auto* context = reinterpret_cast<uint32_t*>(context_ptr.host_address());
   for (int i = 0; i < kContextWords; ++i) {
     if (!mask[i]) continue;
-    uint32_t old_be = AtomicLoadWord(&context[i], std::memory_order_relaxed);
+    uint32_t old_be = rex::audio::xma::AtomicLoadWord(&context[i], std::memory_order_relaxed);
     uint32_t new_be;
     do {
       new_be = rex::byte_swap((rex::byte_swap(old_be) & ~mask[i]) | (wanted[i] & mask[i]));
-    } while (!AtomicCompareExchangeWeakWord(&context[i], old_be, new_be, std::memory_order_acq_rel));
+    } while (!rex::audio::xma::AtomicCompareExchangeWeakWord(&context[i], old_be, new_be, std::memory_order_acq_rel));
   }
   return 0;
 }

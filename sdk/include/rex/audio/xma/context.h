@@ -123,7 +123,7 @@ struct XMA_CONTEXT_DATA {
   // announces. Keep 32-bit words in BE and publish with release/acquire.
   static uint32_t LoadWord(const void* ptr, size_t index) {
     auto* words = const_cast<uint32_t*>(static_cast<const uint32_t*>(ptr));
-    return rex::byte_swap(AtomicLoadWord(&words[index], std::memory_order_acquire));
+    return rex::byte_swap(xma::AtomicLoadWord(&words[index], std::memory_order_acquire));
   }
 
   explicit XMA_CONTEXT_DATA(const void* ptr) {
@@ -141,10 +141,10 @@ struct XMA_CONTEXT_DATA {
     // This is not an atomic snapshot of the 64 bytes: changing the configuration
     // still requires disabling/locking the context.
     for (size_t i = 2; i < sizeof(XMA_CONTEXT_DATA) / 4; ++i) {
-      AtomicStoreWord(&dest[i], rex::byte_swap(words[i]), std::memory_order_relaxed);
+      xma::AtomicStoreWord(&dest[i], rex::byte_swap(words[i]), std::memory_order_relaxed);
     }
-    AtomicStoreWord(&dest[1], rex::byte_swap(words[1]), std::memory_order_release);
-    AtomicStoreWord(&dest[0], rex::byte_swap(words[0]), std::memory_order_release);
+    xma::AtomicStoreWord(&dest[1], rex::byte_swap(words[1]), std::memory_order_release);
+    xma::AtomicStoreWord(&dest[0], rex::byte_swap(words[0]), std::memory_order_release);
   }
 
   bool IsInputBufferValid(uint8_t buffer_index) const {

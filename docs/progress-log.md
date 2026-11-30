@@ -15,6 +15,10 @@ Newest first.
 - Logcat 4: the vertex check passes ("uses the compute fallback" logged), then the device is rejected for missing
   fillModeNonSolid under vulkan_require_fill_mode_non_solid. Fixed by defaulting that existing cvar off on Android,
   as on macOS; the solid-fill fallback (pipeline_cache.cpp, command_processor.cpp) handles line and point modes.
+- Reference: the ReXGlue Android fork (rexglue-android-android, tested on a POCO X7 Pro with Spider-Man and PvZ)
+  does the same gating, and skips vertex memexport draws when vertexPipelineStoresAndAtomics is missing instead of
+  running a compute fallback. We now skip too (command_processor.cpp, Android only): the compute path is untested.
+  Its Gradle template also sets packaging jniLibs useLegacyPackaging = true, now in android/app/build.gradle.kts.
 - Not verified yet: the compute fallback has not run on any device. Sonic 4's use of vertex memexport is unknown.
   Check the next logcat for memexport or compute errors, and for the log line that says the compute fallback is used.
 - Checked: vulkan_device.cpp compiles with clang 20 as C++23 (host syntax check). command_processor.cpp could not be

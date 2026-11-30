@@ -26,6 +26,12 @@ android {
         }
     }
 
+    // Unpacked on install: the runtime finds its own folder, and the GPU plugin beside it, through dladdr.
+    // Same setting as the tested ReXGlue Android fork (android/template/app/build.gradle).
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

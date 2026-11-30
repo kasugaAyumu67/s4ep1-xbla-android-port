@@ -129,11 +129,10 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     }
     if (!supported_features.vertexPipelineStoresAndAtomics) {
 #if REX_PLATFORM_ANDROID
-      // Mobile GPUs (Mali-G925 among them) don't expose this feature. Vertex memory export then runs through the
-      // compute shader fallback in the SPIR-V translator, so the device stays usable.
+      // Mobile GPUs (Mali-G925 among them) don't expose this feature. Draws whose vertex shader exports to memory
+      // are skipped, as in the tested ReXGlue Android fork; the device stays usable.
       REXLOG_INFO(
-          "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics; vertex memory export uses the "
-          "compute fallback",
+          "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics; vertex memory export draws are skipped",
           properties.deviceName);
 #else
       REXLOG_WARN(

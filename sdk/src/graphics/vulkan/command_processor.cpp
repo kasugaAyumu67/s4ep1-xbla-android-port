@@ -940,10 +940,10 @@ bool VulkanCommandProcessor::SetupContext() {
   }
   if (!device_properties.vertexPipelineStoresAndAtomics) {
 #if REX_PLATFORM_ANDROID
-    // Vertex memory export falls back to compute shaders on these devices (see the memexport path in IssueDraw).
+    // Mobile GPUs (Mali): vertex memory export draws are skipped (see IssueDraw); the rest of the frame renders.
     REXGPU_INFO(
-        "Vulkan vertexPipelineStoresAndAtomics is not supported by the selected device; vertex memory export uses "
-        "the compute fallback");
+        "Vulkan vertexPipelineStoresAndAtomics is not supported by the selected device; vertex memory export "
+        "draws are skipped");
 #else
     REXGPU_ERROR(
         "Vulkan vertexPipelineStoresAndAtomics is required for GPU emulation and "
@@ -3679,14 +3679,24 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
   pipeline_cache_->AnalyzeShaderUcode(*vertex_shader);
   bool memexport_used_vertex = vertex_shader->memexport_eM_written() != 0;
   if (memexport_used_vertex) {
-#if !REX_PLATFORM_ANDROID
     if (!device_properties.vertexPipelineStoresAndAtomics) {
+#if REX_PLATFORM_ANDROID
+      // Mobile GPUs (Mali): such draws are skipped, as a draw that was done with nothing submitted. Logged once.
+      static bool logged_skip = false;
+      if (!logged_skip) {
+        logged_skip = true;
+        REXGPU_ERROR(
+            "Vertex shader memexport draw encountered without "
+            "vertexPipelineStoresAndAtomics support; such draws are skipped");
+      }
+      return true;
+#else
       REXGPU_ERROR(
           "Vertex shader memexport draw encountered without "
           "vertexPipelineStoresAndAtomics support");
       return false;
-    }
 #endif
+    }
     draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_);
   }
 

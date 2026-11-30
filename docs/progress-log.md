@@ -12,6 +12,9 @@ Newest first.
 - Change, Android only (REX_PLATFORM_ANDROID): the device is kept without the feature (log at info), the command
   processor's init check no longer fails, and the vertex memexport draw check is compiled out on Android. Desktop
   behavior is unchanged.
+- Logcat 4: the vertex check passes ("uses the compute fallback" logged), then the device is rejected for missing
+  fillModeNonSolid under vulkan_require_fill_mode_non_solid. Fixed by defaulting that existing cvar off on Android,
+  as on macOS; the solid-fill fallback (pipeline_cache.cpp, command_processor.cpp) handles line and point modes.
 - Not verified yet: the compute fallback has not run on any device. Sonic 4's use of vertex memexport is unknown.
   Check the next logcat for memexport or compute errors, and for the log line that says the compute fallback is used.
 - Checked: vulkan_device.cpp compiles with clang 20 as C++23 (host syntax check). command_processor.cpp could not be

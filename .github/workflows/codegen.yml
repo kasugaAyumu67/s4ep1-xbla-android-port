@@ -19,17 +19,22 @@ jobs:
           GAME_CPK_URL: ${{ secrets.GAME_CPK_URL }}
         run: bash scripts/fetch_game_data.sh game_data
 
-      - name: Instalar dependencias
-        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake clang lld pkg-config libx11-dev libx11-xcb-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev
+      # El README del proyecto pide LLVM 20; el runner trae Clang 18 y falla con std::expected.
+      - name: Instalar LLVM 20 y dependencias
+        run: |
+          sudo apt-get update
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash /tmp/llvm.sh 20
+          sudo apt-get install -y ninja-build cmake lld-20 pkg-config libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libudev-dev libasound2-dev libpulse-dev libgl-dev libvulkan-dev libxss-dev libxtst-dev libxfixes-dev libxxf86vm-dev
 
       # Caché 1: la herramienta rexglue ya compilada. Solo cambia si cambian los fuentes del SDK.
       - name: Caché de la herramienta rexglue
         uses: actions/cache@v4
         with:
           path: sdk/build-host
-          key: rexglue-host-${{ runner.os }}-${{ hashFiles('sdk/**/*.cpp', 'sdk/**/*.h', 'sdk/**/*.hpp', 'sdk/**/CMakeLists.txt', 'sdk/**/*.cmake') }}
+          key: rexglue-host-llvm20-${{ runner.os }}-${{ hashFiles('sdk/**/*.cpp', 'sdk/**/*.h', 'sdk/**/*.hpp', 'sdk/**/CMakeLists.txt', 'sdk/**/*.cmake') }}
           restore-keys: |
-            rexglue-host-${{ runner.os }}-
+            rexglue-host-llvm20-${{ runner.os }}-
 
       # Caché 2: el código generado y su sello. Si el juego, el manifiesto y el SDK no cambiaron,
       # el codegen se salta solo (rexglue compara huellas en generated/codegen.stamp).

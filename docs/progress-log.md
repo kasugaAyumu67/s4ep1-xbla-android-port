@@ -2,6 +2,41 @@
 
 Newest first.
 
+## 2026-11-30 (later): Mali-G925 has no vertexPipelineStoresAndAtomics; Android device kept
+
+- Logcat 3 (after the lookup fix): the plugin loads and Vulkan starts. Device 0 is "Mali-G925-Immortalis MC11" and it
+  is rejected: "doesn't support vertexPipelineStoresAndAtomics". Then "Graphics presentation setup failed".
+- Vertex memory export has a compute-shader fallback already in the code (SpirvShaderTranslator's
+  kSysFlag_ComputeMemExport* and compute_memexport_vertex_count, command_processor.cpp). The three checks that
+  blocked it were kept "for parity".
+- Change, Android only (REX_PLATFORM_ANDROID): the device is kept without the feature (log at info), the command
+  processor's init check no longer fails, and the vertex memexport draw check is compiled out on Android. Desktop
+  behavior is unchanged.
+- Not verified yet: the compute fallback has not run on any device. Sonic 4's use of vertex memexport is unknown.
+  Check the next logcat for memexport or compute errors, and for the log line that says the compute fallback is used.
+- Checked: vulkan_device.cpp compiles with clang 20 as C++23 (host syntax check). command_processor.cpp could not be
+  checked to the end: the host include set conflicts with system headers (time.h). Its error set is the same before
+  and after the change.
+
+## 2026-11-30: Android first boot fails on the GPU plugin lookup (logcat, Poco X8 Pro Max)
+
+- Logcat from the Poco X8 Pro Max (Xiaomi 2602BPC18G, 2772x1280), `adb logcat -v time *:S S4ep1NX:V SDL:V`: the
+  activity starts, `libmain.so` runs SDL_main from the APK's lib/arm64 folder, the config is defaults, then
+  "GPU plugin 'xenos' not found at /system/bin/librexgpu-xenos.so", "Failed to load GPU plugin 'xenos'",
+  "RunWindowedAppMain returned 1". The game never reaches the renderer.
+- Cause: `GetExecutablePath()` reads /proc/self/exe, which on Android is app_process in /system/bin (read-only). The
+  loader (`sdk/src/system/gpu_plugin_loader.cpp`) searched only that folder. The APK does carry
+  librexgpu-xenos.so next to libmain.so (scripts/android_game_build.sh copies it into jniLibs), so the file was
+  there and the lookup missed it.
+- Change: on Android the loader first searches the folder of the library that holds the loader code (dladdr on
+  FindPluginPath, i.e. the APK's lib/arm64 folder), then falls back to the executable folder as before. Error text
+  now names both places. Only the non-Switch branch changed; the Switch static-link path is untouched.
+- Checked: the file compiles with clang 20 as C++23 on the host (-fsyntax-only, Linux branch). The Android branch
+  (dladdr, dlfcn.h) is not compiled yet: no NDK in this session.
+- Next, on Mark's go-ahead: build through the Android workflow, send the new logcat. Expect the next failure to be in
+  Vulkan setup on Mali (the app already sets vulkan_dynamic_rendering = false for tile-based GPUs). Check the
+  Mali-specific extensions and features the plugin requires against the Poco's driver before blaming the code.
+
 ## 2026-11-18: GitHub issue 1 (invisible objects, Mad Gear), test build for 0.5.1
 
 - Reporter's logs (8 runs, release 0.5.0): six ended "Call to invalid or unregistered function at guest address

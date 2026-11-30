@@ -126,11 +126,20 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
       return nullptr;
     }
     if (!supported_features.vertexPipelineStoresAndAtomics) {
+#if REX_PLATFORM_ANDROID
+      // Mobile GPUs (Mali-G925 among them) don't expose this feature. Vertex memory export then runs through the
+      // compute shader fallback in the SPIR-V translator, so the device stays usable.
+      REXLOG_INFO(
+          "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics; vertex memory export uses the "
+          "compute fallback",
+          properties.deviceName);
+#else
       REXLOG_WARN(
           "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics, which "
           "is required for Vulkan GPU emulation parity",
           properties.deviceName);
       return nullptr;
+#endif
     }
     if (REXCVAR_GET(vulkan_require_geometry_shader) && !supported_features.geometryShader) {
       REXLOG_WARN(

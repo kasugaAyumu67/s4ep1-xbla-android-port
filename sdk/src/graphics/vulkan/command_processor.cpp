@@ -28,6 +28,7 @@
 #include <rex/dbg.h>
 #include <rex/logging.h>
 #include <rex/math.h>
+#include <rex/platform.h>
 #include <rex/graphics/util/draw.h>
 #include <rex/graphics/flags.h>
 #include <rex/graphics/pipeline/shader/shader.h>
@@ -938,10 +939,17 @@ bool VulkanCommandProcessor::SetupContext() {
     return false;
   }
   if (!device_properties.vertexPipelineStoresAndAtomics) {
+#if REX_PLATFORM_ANDROID
+    // Vertex memory export falls back to compute shaders on these devices (see the memexport path in IssueDraw).
+    REXGPU_INFO(
+        "Vulkan vertexPipelineStoresAndAtomics is not supported by the selected device; vertex memory export uses "
+        "the compute fallback");
+#else
     REXGPU_ERROR(
         "Vulkan vertexPipelineStoresAndAtomics is required for GPU emulation and "
         "D3D12 parity, but unsupported by the selected device");
     return false;
+#endif
   }
   if (!device_properties.geometryShader) {
     if (REXCVAR_GET(vulkan_require_geometry_shader)) {
@@ -3671,12 +3679,14 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
   pipeline_cache_->AnalyzeShaderUcode(*vertex_shader);
   bool memexport_used_vertex = vertex_shader->memexport_eM_written() != 0;
   if (memexport_used_vertex) {
+#if !REX_PLATFORM_ANDROID
     if (!device_properties.vertexPipelineStoresAndAtomics) {
       REXGPU_ERROR(
           "Vertex shader memexport draw encountered without "
           "vertexPipelineStoresAndAtomics support");
       return false;
     }
+#endif
     draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_);
   }
 

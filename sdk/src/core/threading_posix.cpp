@@ -361,7 +361,8 @@ struct WakePoint {
 class PosixConditionBase {
  public:
   PosixConditionBase() {
-#if REX_PLATFORM_LINUX
+// Robust mutexes are glibc only. Android (bionic) and macOS use the plain std::mutex path.
+#if REX_PLATFORM_GNU_LINUX
     // Use robust mutexes so waits can recover if owner thread terminates.
     pthread_mutexattr_t attr;
     if (pthread_mutexattr_init(&attr) == 0) {
@@ -440,7 +441,7 @@ class PosixConditionBase {
         std::this_thread::sleep_for(std::min(remaining, std::chrono::microseconds(100)));
       }
     }
-#elif REX_PLATFORM_LINUX
+#elif REX_PLATFORM_GNU_LINUX
     auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
     int lock_result = pthread_mutex_lock(native_mutex);
     if (lock_result == EOWNERDEAD) {
@@ -532,7 +533,7 @@ class PosixConditionBase {
       bool all_locked = true;
 
       for (size_t i = 0; i < handles.size(); ++i) {
-#if REX_PLATFORM_LINUX
+#if REX_PLATFORM_GNU_LINUX
         auto native_mutex = static_cast<pthread_mutex_t*>(handles[i]->mutex_.native_handle());
         int result = pthread_mutex_trylock(native_mutex);
         if (result == 0 || result == EOWNERDEAD) {

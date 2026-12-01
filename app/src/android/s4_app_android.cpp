@@ -107,7 +107,13 @@ class S4App : public rex::ReXApp {
     s4::prewarm::Register(drawer);
     s4::fps::Register(drawer);
     s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool on) { s4::fps::SetShown(on); }, [this] {
-      if (window() && window()->presenter()) window()->presenter()->RequestSwapchainRecreateFromUIThread();
+      auto* win = window();
+      if (win) {
+        auto* pres = win->presenter();  // Usar el getter público
+        if (pres) {
+          pres->RequestSwapchainRecreateFromUIThread();
+        }
+      }
     });
     s4::touch::Register(window(), drawer, immediate_drawer());
   }

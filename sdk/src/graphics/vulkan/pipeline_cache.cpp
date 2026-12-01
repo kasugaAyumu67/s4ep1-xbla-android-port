@@ -10,6 +10,9 @@
  */
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <system_error>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -409,13 +412,127 @@ bool VulkanPipelineCache::Initialize() {
 // S4ep1-nx: s4_persistent_pipeline_storage = false keeps the pipeline and shader files off. Pipelines are then made
 // as the game needs them, with no start-up list and no files written, which is the first thing to try when a Mali
 // driver hangs on its own cache.
+REXCVAR_DEFINE_BOOL(s4_driver_pipeline_cache, true, "S4",
+                    "Keep the Vulkan driver's pipeline cache on the device (shaders/vk_driver_pipeline_cache.bin) and "
+                    "load it at start-up. false: pipelines are created without a driver cache.");
+
 REXCVAR_DEFINE_BOOL(s4_persistent_pipeline_storage, true, "S4",
                     "Save the game's pipelines and shaders on the device and create the stored ones at start-up. "
                     "false: no files, every pipeline is made when the game first needs it.");
 
+// S4ep1-nx (2026-12-01): the Vulkan driver's pipeline cache is kept on the device. On a Mali the driver compiles each
+// pipeline from scratch (the log showed 222 in the first minutes of a run); with its cache, the pipelines made in
+// earlier runs come back from the file instead. The file is written at shutdown, every 256 new pipelines and at most
+// once a minute.
+void VulkanPipelineCache::OpenDriverPipelineCache(const std::filesystem::path& cache_root) {
+  const ui::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+  if (!vulkan_device) {
+    return;
+  }
+  const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  const VkDevice device = vulkan_device->device();
+  std::lock_guard<std::mutex> lock(driver_pipeline_cache_lock_);
+  if (driver_pipeline_cache_ != VK_NULL_HANDLE) {
+    SaveDriverPipelineCacheLocked();
+    dfn.vkDestroyPipelineCache(device, driver_pipeline_cache_, nullptr);
+    driver_pipeline_cache_ = VK_NULL_HANDLE;
+  }
+  driver_pipeline_creates_since_save_ = 0;
+  if (!REXCVAR_GET(s4_driver_pipeline_cache)) {
+    REXGPU_INFO("S4 driver pipeline cache: off (s4_driver_pipeline_cache = false)");
+    return;
+  }
+
+  driver_pipeline_cache_path_ = cache_root / "shaders" / "vk_driver_pipeline_cache.bin";
+  std::vector<uint8_t> initial_data;
+  if (FILE* file = std::fopen(driver_pipeline_cache_path_.string().c_str(), "rb")) {
+    std::fseek(file, 0, SEEK_END);
+    const long size = std::ftell(file);
+    std::fseek(file, 0, SEEK_SET);
+    if (size > 0) {
+      initial_data.resize(size_t(size));
+      if (std::fread(initial_data.data(), 1, initial_data.size(), file) != initial_data.size()) {
+        initial_data.clear();
+      }
+    }
+    std::fclose(file);
+  }
+
+  // The driver checks the header of the data itself and ignores data made for another device or driver, so a stale
+  // file costs nothing more than an empty cache.
+  VkPipelineCacheCreateInfo create_info = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+  create_info.initialDataSize = initial_data.size();
+  create_info.pInitialData = initial_data.empty() ? nullptr : initial_data.data();
+  if (dfn.vkCreatePipelineCache(device, &create_info, nullptr, &driver_pipeline_cache_) != VK_SUCCESS) {
+    REXGPU_WARN("S4 driver pipeline cache: vkCreatePipelineCache failed; pipelines are created without it");
+    driver_pipeline_cache_ = VK_NULL_HANDLE;
+    return;
+  }
+  driver_pipeline_cache_last_save_ = std::chrono::steady_clock::now();
+  REXGPU_INFO("S4 driver pipeline cache: {} bytes loaded from {}", initial_data.size(),
+              driver_pipeline_cache_path_.string());
+}
+
+void VulkanPipelineCache::SaveDriverPipelineCacheLocked() {
+  if (driver_pipeline_cache_ == VK_NULL_HANDLE || driver_pipeline_cache_path_.empty()) {
+    return;
+  }
+  const ui::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+  if (!vulkan_device) {
+    return;
+  }
+  const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  const VkDevice device = vulkan_device->device();
+  size_t size = 0;
+  if (dfn.vkGetPipelineCacheData(device, driver_pipeline_cache_, &size, nullptr) != VK_SUCCESS || size == 0) {
+    return;
+  }
+  std::vector<uint8_t> data(size);
+  const VkResult result = dfn.vkGetPipelineCacheData(device, driver_pipeline_cache_, &size, data.data());
+  if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+    return;
+  }
+  data.resize(size);
+
+  // Written to a temporary file and renamed, so a save cut off by the system never replaces the last good file.
+  std::error_code ec;
+  std::filesystem::create_directories(driver_pipeline_cache_path_.parent_path(), ec);
+  std::filesystem::path temp_path = driver_pipeline_cache_path_;
+  temp_path += ".tmp";
+  FILE* file = std::fopen(temp_path.string().c_str(), "wb");
+  if (!file) {
+    return;
+  }
+  const bool written = std::fwrite(data.data(), 1, data.size(), file) == data.size();
+  std::fclose(file);
+  if (!written) {
+    std::filesystem::remove(temp_path, ec);
+    return;
+  }
+  std::filesystem::rename(temp_path, driver_pipeline_cache_path_, ec);
+  if (ec) {
+    return;
+  }
+  driver_pipeline_creates_since_save_ = 0;
+  driver_pipeline_cache_last_save_ = std::chrono::steady_clock::now();
+  REXGPU_INFO("S4 driver pipeline cache: {} bytes saved", data.size());
+}
+
+void VulkanPipelineCache::MaybeSaveDriverPipelineCacheLocked() {
+  if (driver_pipeline_creates_since_save_ == 0) {
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (driver_pipeline_creates_since_save_ >= 256 ||
+      now - driver_pipeline_cache_last_save_ >= std::chrono::minutes(1)) {
+    SaveDriverPipelineCacheLocked();
+  }
+}
+
 void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_root,
                                                   uint32_t title_id, bool blocking) {
   ShutdownShaderStorage();
+  OpenDriverPipelineCache(cache_root);
   {
     std::lock_guard<std::mutex> lock(creation_request_lock_);
     startup_loading_ = false;
@@ -898,6 +1015,15 @@ void VulkanPipelineCache::Shutdown() {
     }
   }
   pipelines_.clear();
+
+  {
+    std::lock_guard<std::mutex> lock(driver_pipeline_cache_lock_);
+    SaveDriverPipelineCacheLocked();
+    if (driver_pipeline_cache_ != VK_NULL_HANDLE) {
+      dfn.vkDestroyPipelineCache(device, driver_pipeline_cache_, nullptr);
+      driver_pipeline_cache_ = VK_NULL_HANDLE;
+    }
+  }
 
   // Destroy all internal shaders.
   ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device,
@@ -3588,8 +3714,16 @@ bool VulkanPipelineCache::EnsurePipelineCreated(const PipelineCreationArguments&
 #if REX_PLATFORM_SWITCH
   RexSwitchPerfCount(16);
 #endif
-  VkResult create_result = dfn.vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
-                                                         &pipeline_create_info, nullptr, &pipeline);
+  VkResult create_result;
+  {
+    std::lock_guard<std::mutex> lock(driver_pipeline_cache_lock_);
+    create_result = dfn.vkCreateGraphicsPipelines(device, driver_pipeline_cache_, 1, &pipeline_create_info,
+                                                  nullptr, &pipeline);
+    if (create_result == VK_SUCCESS && driver_pipeline_cache_ != VK_NULL_HANDLE) {
+      ++driver_pipeline_creates_since_save_;
+      MaybeSaveDriverPipelineCacheLocked();
+    }
+  }
   if (create_result != VK_SUCCESS) {
     uint64_t ps_hash = creation_arguments.pixel_shader
                            ? creation_arguments.pixel_shader->shader().ucode_data_hash()

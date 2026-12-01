@@ -244,7 +244,7 @@ void Sync(const Layout& L, Clock::time_point now) {
   int16_t ly = 0;
   ComputeOutput(L, now, buttons, lx, ly);
   if (buttons == g_sent_buttons && lx == g_sent_lx && ly == g_sent_ly) return;
-  REXLOG_INFO("[pad] botones 0x{:04x} stick {},{} dedos {} menu {}", buttons, lx, ly, g_pointers.size(),
+  REXLOG_DEBUG("[pad] botones 0x{:04x} stick {},{} dedos {} menu {}", buttons, lx, ly, g_pointers.size(),
               s4::MenuOpen());
   if (!EnsureAttached()) return;
 

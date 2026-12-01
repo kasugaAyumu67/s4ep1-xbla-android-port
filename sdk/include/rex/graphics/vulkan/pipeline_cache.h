@@ -11,6 +11,7 @@
  */
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdio>
@@ -428,6 +429,18 @@ class VulkanPipelineCache {
   // <Submission index, pipeline>.
   std::deque<std::pair<uint64_t, VkPipeline>> deferred_destroy_pipelines_;
   std::mutex deferred_destroy_lock_;
+
+  // S4ep1-nx (2026-12-01): the Vulkan driver's own pipeline cache, kept on the device between runs (see
+  // OpenDriverPipelineCache). VK_NULL_HANDLE = not in use: pipelines are created without a cache, as before.
+  // Vulkan requires external synchronisation on the cache, so every use of it is under driver_pipeline_cache_lock_.
+  void OpenDriverPipelineCache(const std::filesystem::path& cache_root);
+  void SaveDriverPipelineCacheLocked();
+  void MaybeSaveDriverPipelineCacheLocked();
+  VkPipelineCache driver_pipeline_cache_ = VK_NULL_HANDLE;
+  std::filesystem::path driver_pipeline_cache_path_;
+  std::mutex driver_pipeline_cache_lock_;
+  uint32_t driver_pipeline_creates_since_save_ = 0;
+  std::chrono::steady_clock::time_point driver_pipeline_cache_last_save_{};
 
   // Currently open shader storage path.
   std::filesystem::path shader_storage_cache_root_;

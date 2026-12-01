@@ -22,7 +22,7 @@ set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
 target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # The SDK's windowed-app entry (compiled into this library) uses SDL and imgui headers.
-target_link_libraries(renut PRIVATE SDL3::SDL3)
+target_link_libraries(renut PRIVATE SDL3::SDL3 android)  # android: AThermal (thermal status for the log)
 target_include_directories(renut PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
 
 rexglue_setup_target(renut GPU_PLUGINS xenos)

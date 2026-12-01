@@ -8,9 +8,16 @@
 #include "android/s4_fps_android.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 
+#include <android/api-level.h>
+#include <android/thermal.h>
+
+#include <string>
+
+#include <fmt/format.h>
 #include <imgui.h>
 
 #include <rex/cvar.h>
@@ -34,6 +41,31 @@ Clock::time_point g_last_time{};
 double g_fps = 0.0;
 bool g_have_sample = false;
 
+#if __ANDROID_API__ >= 30
+// Thermal status and headroom (ADPF). Created once; null if the phone has no thermal service.
+AThermalManager* ThermalManager() {
+  static AThermalManager* manager = AThermal_acquireManager();
+  return manager;
+}
+
+// S4ep1-nx: the phone's heat next to the game's frame rate, so a slow stretch can be matched with a hot one.
+// Status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown. Headroom: 1.0 is the
+// throttling line; NaN when the phone does not report it (it needs API 31).
+void LogThermal() {
+  AThermalManager* manager = ThermalManager();
+  if (!manager) return;
+  static const char* const kStatus[] = {"none", "light", "moderate", "severe", "critical", "emergency", "shutdown"};
+  const int status = AThermal_getCurrentThermalStatus(manager);
+  float headroom = NAN;
+#if __ANDROID_API__ >= 31
+  headroom = AThermal_getThermalHeadroom(manager, 10);
+#endif
+  REXLOG_INFO("[thermal] status {} ({}), headroom {}", status,
+              status >= 0 && status <= 6 ? kStatus[status] : "?",
+              std::isnan(headroom) ? std::string("n/a") : fmt::format("{:.2f}", headroom));
+}
+#endif
+
 // S4ep1-nx: the game's own rate, in the log every 5 s whether the counter is shown or not. The presenter's count
 // includes UI repaints (dialogs repaint while active), so it is not the game's frame rate.
 void LogGuestRate() {
@@ -45,6 +77,9 @@ void LogGuestRate() {
   const uint64_t count = rex::graphics::GuestSwapCount();
   REXLOG_INFO("[fps] guest swaps: {:.1f} per second over the last {:.1f} s ({} total)",
               double(count - last_count) / seconds, seconds, count);
+#if __ANDROID_API__ >= 30
+  LogThermal();
+#endif
   last_count = count;
   last_time = now;
 }

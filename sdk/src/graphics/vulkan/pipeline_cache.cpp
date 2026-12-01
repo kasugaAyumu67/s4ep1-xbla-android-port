@@ -406,12 +406,25 @@ bool VulkanPipelineCache::Initialize() {
   return true;
 }
 
+// S4ep1-nx: s4_persistent_pipeline_storage = false keeps the pipeline and shader files off. Pipelines are then made
+// as the game needs them, with no start-up list and no files written, which is the first thing to try when a Mali
+// driver hangs on its own cache.
+REXCVAR_DEFINE_BOOL(s4_persistent_pipeline_storage, true, "S4",
+                    "Save the game's pipelines and shaders on the device and create the stored ones at start-up. "
+                    "false: no files, every pipeline is made when the game first needs it.");
+
 void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_root,
                                                   uint32_t title_id, bool blocking) {
   ShutdownShaderStorage();
   {
     std::lock_guard<std::mutex> lock(creation_request_lock_);
     startup_loading_ = false;
+  }
+  if (!REXCVAR_GET(s4_persistent_pipeline_storage)) {
+    REXGPU_INFO("S4 pipeline storage {:08X}: off (s4_persistent_pipeline_storage = false), nothing is loaded or saved",
+                title_id);
+    rex::graphics::PrewarmSetDone();
+    return;
   }
 
   auto shader_storage_root = cache_root / "shaders";
@@ -456,11 +469,26 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
     uint32_t magic_api;
     uint32_t version_swapped;
   } pipeline_storage_file_header;
-  if (fread(&pipeline_storage_file_header, sizeof(pipeline_storage_file_header), 1,
-            pipeline_storage_file_) &&
-      pipeline_storage_file_header.magic == pipeline_storage_magic &&
+  rex::filesystem::Seek(pipeline_storage_file_, 0, SEEK_END);
+  const int64_t pipeline_file_bytes = rex::filesystem::Tell(pipeline_storage_file_);
+  rex::filesystem::Seek(pipeline_storage_file_, 0, SEEK_SET);
+  const bool pipeline_header_read =
+      fread(&pipeline_storage_file_header, sizeof(pipeline_storage_file_header), 1, pipeline_storage_file_) == 1;
+  const bool pipeline_header_ok =
+      pipeline_header_read && pipeline_storage_file_header.magic == pipeline_storage_magic &&
       pipeline_storage_file_header.magic_api == pipeline_storage_magic_api &&
-      pipeline_storage_file_header.version_swapped == pipeline_storage_version_swapped) {
+      pipeline_storage_file_header.version_swapped == pipeline_storage_version_swapped;
+  if (!pipeline_header_read) {
+    REXGPU_INFO("S4 pipeline storage {:08X}: {} bytes on disk, no header (new file)", title_id, pipeline_file_bytes);
+  } else if (!pipeline_header_ok) {
+    REXGPU_INFO("S4 pipeline storage {:08X}: {} bytes on disk, header does not match this build (magic {:08X} api {} "
+                "version {:08X}), the file is started over",
+                title_id, pipeline_file_bytes, pipeline_storage_file_header.magic,
+                pipeline_storage_file_header.magic_api, pipeline_storage_file_header.version_swapped);
+  } else {
+    REXGPU_INFO("S4 pipeline storage {:08X}: {} bytes on disk, header valid", title_id, pipeline_file_bytes);
+  }
+  if (pipeline_header_ok) {
     rex::filesystem::Seek(pipeline_storage_file_, 0, SEEK_END);
     int64_t pipeline_storage_told_end = rex::filesystem::Tell(pipeline_storage_file_);
     size_t pipeline_storage_told_count =
@@ -736,6 +764,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
     pipeline_storage_file_header.version_swapped = pipeline_storage_version_swapped;
     fwrite(&pipeline_storage_file_header, sizeof(pipeline_storage_file_header), 1,
            pipeline_storage_file_);
+    fflush(pipeline_storage_file_);
   }
 
   shader_storage_cache_root_ = cache_root;
@@ -3790,6 +3819,7 @@ void VulkanPipelineCache::StorageWriteThread() {
     if (write_pipeline) {
       assert_not_null(pipeline_storage_file_);
       fwrite(&pipeline_description, sizeof(pipeline_description), 1, pipeline_storage_file_);
+      fflush(pipeline_storage_file_);
     }
   }
 }

@@ -76,8 +76,12 @@ they are not a first step.
   skipped draw (it still logs the error once).
 - app/src/android/s4_fps_android.cpp: LogGuestRate() logs "[fps] memexport draws skipped: N total" every 5 s.
 
-Not done yet in phase 1: per-stage CPU and GPU time per frame, pipeline creation count and time, and the frame-time
-histogram. Those need hooks in the presenter and the command processor, and are the next step.
+Also in phase 1: the presenter's per-stage breakdown (PaintAndPresent breakdown, every 600 frames) was already in the
+code, behind present_painted_profile, which was on only for Switch. It is now on for Android too
+(sdk/src/ui/vulkan/vulkan_presenter.cpp, REX_PRESENT_PAINTED_DEFAULT_PROFILE). It covers the GPU feed side: acquire,
+record, queue submit and present, each with mean and worst time.
+
+Not done yet in phase 1: a per-frame CPU time of the game itself, and the frame-time histogram.
 
 Verification: the host compiler cannot check these files (the SDK needs simde and other third-party headers). They
 must be built with the Android NDK toolchain and run on the device before the numbers are trusted.

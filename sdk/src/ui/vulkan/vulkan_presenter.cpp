@@ -125,7 +125,8 @@ REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_mailbox, REX_VULKAN_ALLOW_UNSYNCED
 REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_fifo_relaxed, true, "UI/Vulkan",
                     "Allow FIFO relaxed present mode");
 
-#if REX_PLATFORM_SWITCH
+// S4ep1-nx (Android phase 1): on for Android too, so the per-stage presenter breakdown is logged every 600 frames.
+#if REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
 #define REX_PRESENT_PAINTED_DEFAULT_PROFILE true
 #else
 #define REX_PRESENT_PAINTED_DEFAULT_PROFILE false

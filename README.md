@@ -50,9 +50,7 @@ Press the `menu` button in the layout
 
 ## Building
 
-Windows (PC build and the Switch build): `tools/win/build_pc.ps1` and `tools/win/build_switch.ps1` (Visual Studio 2022
-Build Tools, LLVM 20, CMake, Ninja, Python, Git, and devkitPro for the Switch). Code generation and shader packages:
-see [docs/progress-log.md](docs/progress-log.md) and the notes in `docs/from-tfu/` and `docs/from-rr6/`.
+Soon
 
 ## Layout
 

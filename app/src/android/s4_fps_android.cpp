@@ -16,6 +16,7 @@
 #include <rex/cvar.h>
 #include <rex/graphics/command_processor.h>
 #include <rex/ui/imgui_dialog.h>
+#include <rex/logging.h>
 #include <rex/ui/imgui_drawer.h>
 
 REXCVAR_DEFINE_BOOL(banjo_show_fps, false, "Nuts&Bolts/Profiler",
@@ -33,6 +34,21 @@ Clock::time_point g_last_time{};
 double g_fps = 0.0;
 bool g_have_sample = false;
 
+// S4ep1-nx: the game's own rate, in the log every 5 s whether the counter is shown or not. The presenter's count
+// includes UI repaints (dialogs repaint while active), so it is not the game's frame rate.
+void LogGuestRate() {
+  static auto last_time = Clock::now();
+  static uint64_t last_count = rex::graphics::GuestSwapCount();
+  const auto now = Clock::now();
+  const double seconds = std::chrono::duration<double>(now - last_time).count();
+  if (seconds < 5.0) return;
+  const uint64_t count = rex::graphics::GuestSwapCount();
+  REXLOG_INFO("[fps] guest swaps: {:.1f} per second over the last {:.1f} s ({} total)",
+              double(count - last_count) / seconds, seconds, count);
+  last_count = count;
+  last_time = now;
+}
+
 class FpsDialog final : public rex::ui::ImGuiDialog {
  public:
   explicit FpsDialog(rex::ui::ImGuiDrawer* drawer) : ImGuiDialog(drawer) {}
@@ -40,6 +56,7 @@ class FpsDialog final : public rex::ui::ImGuiDialog {
  protected:
   // Dialogs retain themselves; this one lives as long as the app.
   void OnDraw(ImGuiIO& io) override {
+    LogGuestRate();
     if (!g_shown) {
       g_have_sample = false;
       return;

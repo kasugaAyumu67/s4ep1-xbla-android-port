@@ -148,6 +148,9 @@ bool SaveToConfig(std::string* error) {
     *error = "could not write " + g_config_path.string();
     return false;
   }
+#if REX_PLATFORM_ANDROID
+  REXLOG_INFO("[menu] saved to {}: vsync {}", g_config_path.string(), g_now.vsync ? "on" : "off");
+#endif
   REXLOG_INFO("[menu] saved to {}: fps counter {}, handheld height {}, docked height {}, handheld GPU 460.8 MHz {}, "
               "stick dead zone {} %",
               g_config_path.string(), keys[0].value, keys[1].value, keys[2].value, keys[3].value, g_now.deadzone);
@@ -318,6 +321,9 @@ void RegisterMenu(rex::ui::ImGuiDrawer* drawer, const std::filesystem::path& con
   if (!g_read) {
     g_start = g_now = ReadChoices();
     g_read = true;
+#if REX_PLATFORM_ANDROID
+    REXLOG_INFO("[menu] in force: vsync {}", g_start.vsync ? "on" : "off");
+#endif
     REXLOG_INFO("[menu] in force: fps counter {}, handheld height {}, docked height {}, handheld GPU 460.8 MHz {}, "
                 "stick dead zone {} %; config {}",
                 g_start.fps, g_start.handheld, g_start.docked, g_start.gpu, g_start.deadzone, config_path.string());

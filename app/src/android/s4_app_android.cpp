@@ -102,7 +102,11 @@ class S4App : public rex::ReXApp {
     paths.cache_root = internal / "cache";
     paths.metadata_root = internal / "metadata";
     paths.config_path = internal / "sonic4.toml";
-    CopyShippedShaders(paths.game_data_root, paths.cache_root);
+    // The phone's file manager can reach the external folder, not the app's internal one: the shipped shaders are read
+    // from <external>/shipped_shaders, and the cache is exported to <external>/shaders_export at each start.
+    const std::filesystem::path external = LogFolder();
+    CopyShippedShaders(external / "shipped_shaders", paths.cache_root);
+    ExportShaderCache(paths.cache_root, external / "shaders_export");
   }
 
  private:
@@ -130,6 +134,27 @@ class S4App : public rex::ReXApp {
         REXLOG_INFO("[shaders] copied the shipped {} ({} bytes) to the cache", src.filename().string(), src_size);
       } else {
         REXLOG_WARN("[shaders] could not copy {}: {}", src.filename().string(), ec.message());
+      }
+    }
+  }
+
+  // The stored shaders the game wrote last session, copied out to the external folder (the start of this session
+  // copies what the last one left; the files are read by the game only from the internal cache).
+  static void ExportShaderCache(const std::filesystem::path& cache_root, const std::filesystem::path& out) {
+    const std::filesystem::path src_dir = cache_root / "shaders" / "shareable";
+    std::error_code ec;
+    if (!std::filesystem::is_directory(src_dir, ec)) {
+      REXLOG_INFO("[shaders] no stored shaders yet in {}", src_dir.string());
+      return;
+    }
+    std::filesystem::create_directories(out, ec);
+    for (const auto& entry : std::filesystem::directory_iterator(src_dir, ec)) {
+      if (!entry.is_regular_file(ec)) continue;
+      const std::filesystem::path dst = out / entry.path().filename();
+      std::filesystem::copy_file(entry.path(), dst, std::filesystem::copy_options::overwrite_existing, ec);
+      if (!ec) {
+        REXLOG_INFO("[shaders] exported {} ({} bytes) to {}", entry.path().filename().string(),
+                    std::filesystem::file_size(entry.path(), ec), out.string());
       }
     }
   }

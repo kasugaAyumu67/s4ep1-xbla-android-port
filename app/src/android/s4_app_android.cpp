@@ -34,17 +34,18 @@ banjo_deko3d_early_z = true
 masseffect_native_deferred_recording = true
 banjo_cpu_enhancements = true
 banjo_noncpu_enhancements = true
-audio_sdl_burst_frames = 4
+audio_sdl_burst_frames = 2
 banjo_renut_textures_reserve_mb = 512
+banjo_renut_render_height_handheld = 300
 banjo_renut_dynamic_resolution = true
-banjo_renut_dynamic_handheld_low = 540
-banjo_renut_dynamic_handheld_high = 720
+banjo_renut_dynamic_handheld_low = 480
+banjo_renut_dynamic_handheld_high = 540
 banjo_renut_dynamic_docked_low = 720
 banjo_renut_dynamic_docked_high = 1080
-banjo_renut_dynamic_steps = 2
-banjo_renut_dynamic_gpu_ms = 20.0
+banjo_renut_dynamic_steps = 3
+banjo_renut_dynamic_gpu_ms = 18.0
 banjo_renut_dynamic_up_s = 0.5
-msaa_level = 2
+msaa_level = 0
 renut_aspect_ratio = "Auto"
 )";
 

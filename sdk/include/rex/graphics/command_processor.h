@@ -73,8 +73,10 @@ enum class GammaRampType {
   kPWL,
 };
 
-// S4ep1-nx: guest swaps (frames the game presented) since start, counted on every VdSwap packet. The Android FPS
-// counter reads it; the count is read from any thread.
+// S4ep1-nx: guest swaps (frames the game presented) since start. NoteGuestSwap() is called on every VdSwap packet
+// (from the GPU plugin); GuestSwapCount() is read by the Android FPS counter, from any thread. Both are defined in
+// rexcore (src/graphics/guest_swap_count.cpp), not in the plugin: the app cannot see the plugin's symbols.
+void NoteGuestSwap();
 uint64_t GuestSwapCount();
 
 class CommandProcessor {

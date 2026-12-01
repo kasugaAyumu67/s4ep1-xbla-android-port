@@ -113,6 +113,7 @@ endif()
 # Xenos data-format layer (stateless; headers under include/rex/graphics/).
 # The GPU emulation consuming it lives in the rexgpu-xenos plugin.
 target_sources(rexcore PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/graphics/guest_swap_count.cpp
     ${PROJECT_SOURCE_DIR}/src/graphics/xenos.cpp
     ${PROJECT_SOURCE_DIR}/src/graphics/pipeline/texture/info.cpp
     ${PROJECT_SOURCE_DIR}/src/graphics/pipeline/texture/info_formats.cpp

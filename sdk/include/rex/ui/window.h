@@ -353,6 +353,9 @@ class Window {
 
   void SetPresenter(Presenter* presenter);
 
+  // Public accessor for the attached presenter. Returns nullptr if no presenter is attached.
+  Presenter* GetPresenter() const { return presenter_; }
+
   // Request repainting of the surface. Can be called from non-UI threads as
   // long as they know the Surface exists and isn't in the middle of being
   // changed to another (the synchronization of this fact between the UI thread

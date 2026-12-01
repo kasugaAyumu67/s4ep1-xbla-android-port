@@ -1,9 +1,5 @@
 // Android: the Sonic 4 app. Defaults for this platform are built in; the player's config file overrides them.
 //
-// vulkan_dynamic_rendering = false: classic VkRenderPass instead of dynamic rendering. Mali and Adreno are both
-// tile-based GPUs, and the sonic4 reference measured lower command recording time and CPU use with render passes on
-// Adreno. Dynamic rendering stays available on the desktop build.
-
 #include "generated/renut_init.h"
 
 #include <memory>
@@ -32,7 +28,6 @@ constexpr std::string_view kAndroidBuiltInConfig = R"(
 gpu_plugin = "xenos"
 vulkan_dynamic_rendering = false
 input_backend = "sdl"
-# Reads of 32 KB and up go to the range cache (default 256 KB): most small reads of the game data were not cached.
 masseffect_io_ranges_min_kb = 32
 banjo_deko3d_async_variants = true
 banjo_deko3d_early_z = true

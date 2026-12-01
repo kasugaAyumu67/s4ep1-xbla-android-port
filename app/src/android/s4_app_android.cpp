@@ -48,6 +48,8 @@ banjo_renut_dynamic_gpu_ms = 14.0
 banjo_renut_dynamic_up_s = 0.75
 msaa_level = 2
 renut_aspect_ratio = "Auto"
+frame_cap = "60"
+banjo_deko3d_async_cache_reads = true
 )";
 
 }  // namespace

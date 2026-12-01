@@ -51,6 +51,7 @@ struct Choices {
   int docked = 486;
   bool gpu = true;
   int deadzone = 0;
+  bool vsync = true;  // Android: the frame limit (FIFO); off = MAILBOX, as fast as possible
 } g_start, g_now;  // g_start: as the game started (what is in force for the start-only ones)
 bool g_read = false;
 
@@ -69,6 +70,7 @@ Choices ReadChoices() {
   c.docked = FlagInt("banjo_renut_render_height_docked", 486);
   c.gpu = rex::cvar::GetFlagByName("banjo_gpu_boost") != "false";
   c.deadzone = FlagInt("input_stick_deadzone", 0);
+  c.vsync = rex::cvar::GetFlagByName("vulkan_allow_present_mode_mailbox") != "true";
   return c;
 }
 
@@ -112,6 +114,9 @@ bool SaveToConfig(std::string* error) {
       {"banjo_gpu_boost", g_now.gpu ? "true" : "false"},
 #if REX_PLATFORM_SWITCH
       {"input_stick_deadzone", std::to_string(g_now.deadzone)},
+#endif
+#if REX_PLATFORM_ANDROID
+      {"vulkan_allow_present_mode_mailbox", g_now.vsync ? "false" : "true"},
 #endif
   };
   for (std::string& line : lines) {
@@ -209,6 +214,15 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
 #endif
       ImGui::Separator();
 
+#if REX_PLATFORM_ANDROID
+      Label("Frame limit");
+      if (Choice("Vsync##vs", c.vsync)) SetVsync(true);
+      ImGui::SameLine();
+      if (Choice("Off##vs", !c.vsync)) SetVsync(false);
+      ImGui::TextDisabled("Vsync: the screen's refresh rate, cooler. Off: as fast as possible, hotter.");
+      ImGui::Separator();
+#endif
+
       Label("Handheld");
       if (Choice("960x540##hh", c.handheld == 360)) c.handheld = 360;
       ImGui::SameLine();
@@ -230,8 +244,11 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
       if (Choice("384 MHz##gpu", !c.gpu)) c.gpu = false;
       ImGui::TextDisabled("460.8 MHz is Nintendo's own handheld profile, not an overclock. 384 saves battery.");
 
-      const bool restart = c.handheld != g_start.handheld || c.docked != g_start.docked || c.gpu != g_start.gpu;
-      if (restart) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Resolution and GPU: Save, then restart.");
+      const bool restart = c.handheld != g_start.handheld || c.docked != g_start.docked || c.gpu != g_start.gpu ||
+                           c.vsync != g_start.vsync;
+      if (restart) {
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Resolution, GPU or frame limit: Save, then restart.");
+      }
       ImGui::Separator();
 
       if (ImGui::Button("Save and close", ImVec2(280 * s, 0))) {
@@ -257,6 +274,10 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
     g_now.fps = on;
     rex::cvar::SetFlagByName("banjo_show_fps", on ? "true" : "false");
     if (g_set_fps) g_set_fps(on);
+  }
+  static void SetVsync(bool on) {
+    g_now.vsync = on;
+    rex::cvar::SetFlagByName("vulkan_allow_present_mode_mailbox", on ? "false" : "true");
   }
   static void SetDeadzone(int v) {
     g_now.deadzone = v;

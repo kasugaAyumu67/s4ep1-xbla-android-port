@@ -75,6 +75,12 @@ REXCVAR_DEFINE_BOOL(present_wait_acquisition_in_cpu, false, "UI/Presenter",
 #define REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT false
 // On the Switch IMMEDIATE is on even though MAILBOX is not (see the comment below).
 #define REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT true
+#elif REX_PLATFORM_ANDROID
+// S4ep1-nx: the phone renders no faster than the screen refreshes by default (FIFO, vsync). MAILBOX rendered as fast
+// as the game allowed, which kept the GPU and CPU busy and heated the phone. The port menu's "Frame limit: Off" turns
+// it back on (vulkan_allow_present_mode_mailbox).
+#define REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT false
+#define REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT false
 #else
 #define REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT true
 #define REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT

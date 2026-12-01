@@ -39,13 +39,13 @@ audio_sdl_burst_frames = 2
 banjo_renut_textures_reserve_mb = 768
 banjo_renut_render_height_handheld = 360
 banjo_renut_dynamic_resolution = true
-banjo_renut_dynamic_handheld_low = 480
+banjo_renut_dynamic_handheld_low = 400
 banjo_renut_dynamic_handheld_high = 540
 banjo_renut_dynamic_docked_low = 720
 banjo_renut_dynamic_docked_high = 1080
-banjo_renut_dynamic_steps = 4
-banjo_renut_dynamic_gpu_ms = 16.0
-banjo_renut_dynamic_up_s = 1.0
+banjo_renut_dynamic_steps = 5
+banjo_renut_dynamic_gpu_ms = 14.0
+banjo_renut_dynamic_up_s = 0.75
 msaa_level = 2
 renut_aspect_ratio = "Auto"
 )";

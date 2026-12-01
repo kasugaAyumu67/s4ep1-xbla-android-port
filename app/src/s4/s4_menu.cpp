@@ -173,15 +173,20 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * s, 4 * s));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12 * s, 5 * s));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * s, 12 * s));
-    const ImVec2 size(std::min(io.DisplaySize.x * 0.94f, 640 * s), 0);
+    // A wide scrollbar, so a finger can drag it on the phone.
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 36 * s);
+    const float width = std::min(io.DisplaySize.x * 0.94f, 640 * s);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                             ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    // The window is never taller than the screen: when the content is taller, it scrolls (the bar is always shown).
+    // Before, it grew with its content, so on the phone the Save and Close buttons ended below the screen.
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, io.DisplaySize.y * 0.94f));
+    ImGui::SetNextWindowSize(ImVec2(width, 0), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.92f);
     if (first_) ImGui::SetNextWindowFocus();
     if (ImGui::Begin("Sonic 4 Episode I: port menu##s4", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
       if (first_) {
         ImGui::SetKeyboardFocusHere();
         first_ = false;
@@ -243,7 +248,7 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
       if (!message_.empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", message_.c_str());
     }
     ImGui::End();
-    ImGui::PopStyleVar(3);
+    ImGui::PopStyleVar(4);
     ImGui::PopFont();
   }
 

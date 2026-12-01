@@ -1,12 +1,12 @@
-# S4ep1-nx
+<p align="center">
+  <img src="Readme images/banner.png" alt="Descripción de la imagen" width="900">
+</p>
 
-A native Nintendo Switch (and PC) port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 XBLA, 2010), made with
-[ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation, following
-[LoS1-nx](https://github.com/FurryLilManChild/LoS1-nx), TFU-nx and [rr6-nx](https://github.com/ChanseyIsTheBest/rr6-nx).
 
-It is not an emulator: the PowerPC code of the game's `default.xex` is translated to C++ and compiled for the Switch
-and the PC, and the game's Direct3D calls are drawn by a native renderer (deko3d on the Switch, D3D12 or Vulkan on the
-PC).
+# <h1 align="center">Sonic 4 ep 1 XBLA Android Port</h1>
+
+A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 XBLA, 2010), made with
+[ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation
 
 ## Status
 

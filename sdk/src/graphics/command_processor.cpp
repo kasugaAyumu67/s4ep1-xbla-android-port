@@ -86,6 +86,14 @@ using namespace rex::graphics::xenos;
 
 namespace {
 
+std::atomic<uint64_t> g_guest_swap_count{0};
+
+}  // namespace
+
+uint64_t GuestSwapCount() { return g_guest_swap_count.load(std::memory_order_relaxed); }
+
+namespace {
+
 ReadbackResolveMode ParseReadbackResolveMode(std::string_view value) {
   if (value == "fast") {
     return ReadbackResolveMode::kFast;
@@ -1019,6 +1027,7 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
   reader->AdvanceRead((count - 4) * sizeof(uint32_t));
 
   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+  g_guest_swap_count.fetch_add(1, std::memory_order_relaxed);
 
   ++counter_;
   return true;

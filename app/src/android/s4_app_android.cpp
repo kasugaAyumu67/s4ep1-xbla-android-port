@@ -16,6 +16,7 @@
 
 #include "android/s4_touch_pad.h"
 #include "s4/s4_menu.h"
+#include "android/s4_fps_android.h"
 
 #include <filesystem>
 #include <mutex>
@@ -80,7 +81,8 @@ class S4App : public rex::ReXApp {
   bool AppOverlayOpen() const override { return s4::MenuOpen(); }
 
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
-    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool) {});
+    s4::fps::Register(drawer);
+    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool on) { s4::fps::SetShown(on); });
     s4::touch::Register(window(), drawer, immediate_drawer());
   }
 

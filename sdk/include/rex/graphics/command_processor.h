@@ -73,6 +73,10 @@ enum class GammaRampType {
   kPWL,
 };
 
+// S4ep1-nx: guest swaps (frames the game presented) since start, counted on every VdSwap packet. The Android FPS
+// counter reads it; the count is read from any thread.
+uint64_t GuestSwapCount();
+
 class CommandProcessor {
  public:
   enum class SwapPostEffect {

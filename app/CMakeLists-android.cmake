@@ -13,6 +13,8 @@ add_library(renut SHARED
     # The port menu (F8 on the PC, MENU on the touch pad) and the on-screen gamepad.
     src/s4/s4_menu.cpp
     src/android/s4_touch_pad.cpp
+    # The FPS counter (the port menu's FPS counter On/Off).
+    src/android/s4_fps_android.cpp
 )
 set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
 target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

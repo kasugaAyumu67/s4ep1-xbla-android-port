@@ -37,6 +37,10 @@ masseffect_io_ranges_min_kb = 32
 banjo_deko3d_async_variants = true
 banjo_deko3d_early_z = true
 masseffect_native_deferred_recording = true
+banjo_cpu_enhancements = true
+banjo_noncpu_enhancements = true
+audio_sdl_burst_frames = 4
+banjo_renut_textures_reserve_mb = 512
 )";
 
 }  // namespace

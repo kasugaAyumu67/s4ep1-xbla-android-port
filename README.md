@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="Readme images/banner.png" alt="Descripción de la imagen" width="900">
+</p>
 
 
 # <h1 align="center">Sonic 4 ep 1 XBLA Android Port</h1>

@@ -34,6 +34,9 @@ vulkan_dynamic_rendering = false
 input_backend = "sdl"
 # Reads of 32 KB and up go to the range cache (default 256 KB): most small reads of the game data were not cached.
 masseffect_io_ranges_min_kb = 32
+banjo_deko3d_async_variants = true
+banjo_deko3d_early_z = true
+masseffect_native_deferred_recording = true
 )";
 
 }  // namespace

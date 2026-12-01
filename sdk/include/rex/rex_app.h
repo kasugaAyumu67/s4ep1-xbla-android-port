@@ -174,6 +174,9 @@ class ReXApp : public ui::WindowedApp, public ui::WindowListener, public ui::Win
   /// Called after the main guest thread is created but before it starts
   /// executing. The thread is suspended -- attach debuggers/monitors here.
   virtual void OnPostLaunchModule(system::XThread* thread) { (void)thread; }
+  /// S4ep1-nx: true makes the start-up shader creation run on its own thread, so the UI keeps drawing (the Android
+  /// "Compiling shaders" screen). The launch goes on when it is done. false = blocking on the UI thread (as before).
+  virtual bool ShaderPrewarmOnThread() const { return false; }
 
   /// Called when the main guest thread exits. The runtime is still alive.
   /// Use for cleanup that depends on runtime resources.

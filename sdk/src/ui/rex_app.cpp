@@ -9,6 +9,8 @@
  *              See LICENSE file in the project root for full license text.
  */
 
+#include <memory>
+#include <thread>
 #include <rex/rex_app.h>
 
 #include <cstdlib>
@@ -545,25 +547,41 @@ void ReXApp::LaunchModule() {
     }
 
     auto* graphics_system = runtime_->graphics_system();
-    if (graphics_system && !runtime_->cache_root().empty()) {
-      uint32_t title_id = runtime_->kernel_state()->title_id();
-      if (title_id != 0) {
+    // The rest of the launch: the module thread is resumed once the start-up shader creation is over.
+    auto finish_launch = [this](decltype(main_thread) t) {
+      OnPostLaunchModule(t.get());
+      t->Resume();
+
+      module_thread_ = std::thread([this, t = std::move(t)]() mutable {
+        t->Wait(0, 0, 0, nullptr);
+        OnGuestThreadExit(t.get());
+        REXLOG_INFO("Execution complete");
+        if (!shutting_down_.load(std::memory_order_acquire)) {
+          app_context().CallInUIThread([this]() { app_context().QuitFromUIThread(); });
+        }
+      });
+    };
+
+    const bool prewarm = graphics_system && !runtime_->cache_root().empty() &&
+                         runtime_->kernel_state()->title_id() != 0;
+    if (prewarm && ShaderPrewarmOnThread()) {
+      // S4ep1-nx: the stored pipelines are created on their own thread while the UI draws the progress screen.
+      const uint32_t title_id = runtime_->kernel_state()->title_id();
+      const auto cache_root = runtime_->cache_root();
+      auto holder = std::make_shared<decltype(main_thread)>(std::move(main_thread));
+      std::thread([this, graphics_system, cache_root, title_id, holder, finish_launch]() {
         REXLOG_INFO("Initializing shader storage for title {:08X}...", title_id);
-        graphics_system->InitializeShaderStorage(runtime_->cache_root(), title_id, true);
-      }
+        graphics_system->InitializeShaderStorage(cache_root, title_id, true);
+        app_context().CallInUIThreadDeferred(
+            [holder, finish_launch]() { finish_launch(std::move(*holder)); });
+      }).detach();
+      return;
     }
-
-    OnPostLaunchModule(main_thread.get());
-    main_thread->Resume();
-
-    module_thread_ = std::thread([this, main_thread = std::move(main_thread)]() mutable {
-      main_thread->Wait(0, 0, 0, nullptr);
-      OnGuestThreadExit(main_thread.get());
-      REXLOG_INFO("Execution complete");
-      if (!shutting_down_.load(std::memory_order_acquire)) {
-        app_context().CallInUIThread([this]() { app_context().QuitFromUIThread(); });
-      }
-    });
+    if (prewarm) {
+      REXLOG_INFO("Initializing shader storage for title {:08X}...", runtime_->kernel_state()->title_id());
+      graphics_system->InitializeShaderStorage(runtime_->cache_root(), runtime_->kernel_state()->title_id(), true);
+    }
+    finish_launch(std::move(main_thread));
   });
 }
 

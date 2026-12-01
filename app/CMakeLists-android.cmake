@@ -15,6 +15,8 @@ add_library(renut SHARED
     src/android/s4_touch_pad.cpp
     # The FPS counter (the port menu's FPS counter On/Off).
     src/android/s4_fps_android.cpp
+    # The "Compiling shaders" screen at start-up.
+    src/android/s4_prewarm_dialog.cpp
 )
 set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
 target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

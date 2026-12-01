@@ -37,3 +37,13 @@ depends on the phone's driver and is made on each phone.
 - The files are tied to the build: a new shader library or renderer change needs a new session to regenerate them.
   A stale file is ignored for the pipelines it cannot use (the game checks each description).
 - The copy replaces a cache file only when the shipped one is larger.
+
+## The "Compiling shaders" screen
+
+At start-up, the stored pipelines are created on their own thread while a progress screen shows
+`Compiling shaders... done / total`. The game starts when they are done. The screen only appears when there are
+stored pipelines to create: a first start with no shipped cache and no earlier session shows nothing.
+
+Limit: the screen can only compile what is known. A shader or pipeline the game has never used (no shipped cache, no
+earlier session on this phone) is not in the list yet, so it still compiles during play the first time it is needed.
+A play session through every stage fills the list; the shipped cache lets a new phone start with it complete.

@@ -41,6 +41,7 @@
 #include <rex/graphics/util/draw.h>
 #include <rex/graphics/vulkan/command_processor.h>
 #include <rex/graphics/vulkan/pipeline_cache.h>
+#include <rex/graphics/shader_prewarm_progress.h>
 #include <rex/graphics/vulkan/shader.h>
 #include <rex/graphics/xenos.h>
 #include <rex/hash.h>
@@ -680,9 +681,12 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
         if (EnsurePipelineCreated(pipeline_creations[creation_index])) {
           created_pipeline_count.fetch_add(1);
         }
+        // S4ep1-nx: the progress screen counts every pipeline tried, created or not.
+        rex::graphics::PrewarmStepDone();
       }
     };
 
+    rex::graphics::PrewarmSetCompiling(uint32_t(pipeline_creations.size()));
     if (creation_thread_count <= 1) {
       creation_worker();
     } else {
@@ -716,6 +720,8 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
       startup_loading_ = false;
     }
   }
+
+  rex::graphics::PrewarmSetDone();
 
   // If any pipeline descriptions were corrupted (or the whole file has excess
   // bytes in the end), truncate to the last valid pipeline description.

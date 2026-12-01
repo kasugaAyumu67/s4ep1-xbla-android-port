@@ -1,11 +1,15 @@
 // S4ep1-nx, Android: the on-screen gamepad.
 //
-// Each finger is tracked by its pointer id from the moment it goes down, so the D-pad and the action button work
-// together (multi-touch). The D-pad is digital, 8 directions: it sends the pad's D-pad bits and also a full-deflection
-// left stick in the same direction, so both menus and movement take it. The action button is A.
+// Layout (reference art): an analog stick bottom left (the knob follows the finger), one action button (A) bottom
+// right, and two buttons top right: BACK and PAUSE.
 //
-// Pause: a short tap sends START (about 150 ms); holding it for 800 ms opens the port menu instead and sends nothing.
-// While the port menu is open, touches go to its windows and the pad lets go of everything.
+// The stick is analog: its vector goes to the pad's left stick, scaled by how far the finger is from the centre. The
+// D-pad bits are set too, once the stick passes kDigitalThreshold, so the menus navigate with it.
+// PAUSE: a short tap sends START; holding it for 800 ms opens the port menu instead.
+// BACK: a tap sends BACK and B (the game's back in its menus). With the port menu open, BACK closes it.
+//
+// Every touch is mapped with the same window size (physical pixels), both when it is hit-tested and when the pad is
+// drawn, so a finger always lands on what it is drawn over. The drawing is then scaled to ImGui's canvas.
 //
 // Everything runs on the UI thread: the touch events, the dialog's draw and the SDL calls.
 #include "android/s4_touch_pad.h"
@@ -44,12 +48,23 @@ constexpr int kAttachDelayFrames = 120;
 constexpr auto kTapMax = std::chrono::milliseconds(600);
 constexpr auto kHoldMenu = std::chrono::milliseconds(800);
 constexpr auto kStartPulse = std::chrono::milliseconds(150);
+constexpr auto kBackPulse = std::chrono::milliseconds(150);
 
 // The art's visible ring fills about 98% of its square, the pause box about 94%; the sizes below undo that.
 constexpr float kRingFill = 0.98f;
 constexpr float kPauseFill = 0.94f;
 // The glossy knob's radius relative to the ring's.
 constexpr float kKnobRatio = 0.72f;
+
+// Analog stick. The finger's travel is kStickTravel of the ring's radius; inside kStickDeadzone nothing is sent.
+// The D-pad bits (menus) are set past kDigitalThreshold on each axis.
+constexpr float kStickTravel = 0.55f;
+constexpr float kStickDeadzone = 0.10f;
+constexpr float kDigitalThreshold = 0.55f;
+// The knob and the jump button ease toward where the finger is (as in the C# port: 0.35 for the knob, 0.3 for the jump).
+constexpr float kKnobLerp = 0.35f;
+constexpr float kJumpPressScale = 0.92f;
+constexpr float kJumpLerp = 0.3f;
 
 struct Circle {
   float x, y, r;
@@ -58,9 +73,10 @@ struct Circle {
 struct Layout {
   float w = 0.0f;
   float h = 0.0f;
-  Circle dpad{};    // the ring's outer radius
+  Circle dpad{};    // the stick's ring: r is the outer radius
   Circle action{};  // the action button's ring
   Circle pause{};   // the box's half size
+  Circle back{};    // the BACK button's ring
 };
 
 // Fractions of the screen, measured on the reference layout (2772 x 1280).
@@ -71,7 +87,21 @@ Layout MakeLayout(float w, float h) {
   L.dpad = {0.0974f * w, 0.792f * h, 0.1227f * h};
   L.action = {0.890f * w, 0.802f * h, 0.122f * h};
   L.pause = {0.940f * w, 0.104f * h, 0.047f * h};
+  L.back = {0.820f * w, 0.104f * h, 0.047f * h};
   return L;
+}
+
+// The same layout, scaled from physical pixels to ImGui's canvas.
+Layout Scale(const Layout& L, float k) {
+  Layout S;
+  S.w = L.w * k;
+  S.h = L.h * k;
+  auto scale = [k](const Circle& c) { return Circle{c.x * k, c.y * k, c.r * k}; };
+  S.dpad = scale(L.dpad);
+  S.action = scale(L.action);
+  S.pause = scale(L.pause);
+  S.back = scale(L.back);
+  return S;
 }
 
 bool Inside(const Circle& c, float x, float y, float scale = 1.0f) {
@@ -81,36 +111,32 @@ bool Inside(const Circle& c, float x, float y, float scale = 1.0f) {
   return dx * dx + dy * dy <= r * r;
 }
 
-enum class Area : uint8_t { kNone, kDpad, kAction, kPause };
+enum class Area : uint8_t { kNone, kDpad, kAction, kPause, kBack };
 
 Area HitTest(const Layout& L, float x, float y) {
+  if (Inside(L.back, x, y, 1.1f)) return Area::kBack;
+  if (Inside(L.pause, x, y, 1.25f)) return Area::kPause;
   if (Inside(L.dpad, x, y)) return Area::kDpad;
   if (Inside(L.action, x, y)) return Area::kAction;
-  if (Inside(L.pause, x, y, 1.25f)) return Area::kPause;
   return Area::kNone;
 }
 
-struct Dir {
-  bool up = false;
-  bool down = false;
-  bool left = false;
-  bool right = false;
-};
-
-// Which of the eight directions the finger is in. The centre has a dead zone; the diagonals are the overlap of two.
-Dir DpadDir(const Circle& c, float x, float y) {
-  Dir d;
-  float dx = x - c.x;
-  float dy = y - c.y;
-  const float len = std::sqrt(dx * dx + dy * dy);
-  if (len < c.r * 0.22f) return d;
-  dx /= len;
-  dy /= len;
-  d.right = dx > 0.38f;
-  d.left = dx < -0.38f;
-  d.down = dy > 0.38f;  // screen y grows downward, as SDL's axes do
-  d.up = dy < -0.38f;
-  return d;
+// The stick's deflection from its centre, each axis in -1..1, with the dead zone removed.
+void StickAxes(const Circle& c, float x, float y, float& ax, float& ay) {
+  const float R = c.r * kStickTravel;
+  float dx = (x - c.x) / R;
+  float dy = (y - c.y) / R;  // screen y grows downward, as SDL's axes do
+  float len = std::sqrt(dx * dx + dy * dy);
+  ax = ay = 0.0f;
+  if (len < kStickDeadzone) return;
+  if (len > 1.0f) {
+    dx /= len;
+    dy /= len;
+    len = 1.0f;
+  }
+  const float scale = (len - kStickDeadzone) / (1.0f - kStickDeadzone) / len;
+  ax = dx * scale;
+  ay = dy * scale;
 }
 
 struct Pointer {
@@ -128,8 +154,10 @@ int16_t ToAxis(float v) {
 
 constexpr uint32_t kDpadBits = (1u << SDL_GAMEPAD_BUTTON_DPAD_UP) | (1u << SDL_GAMEPAD_BUTTON_DPAD_DOWN) |
                                (1u << SDL_GAMEPAD_BUTTON_DPAD_LEFT) | (1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+constexpr uint32_t kBackBits = (1u << SDL_GAMEPAD_BUTTON_BACK) | (1u << SDL_GAMEPAD_BUTTON_EAST);
 
 // UI thread only.
+rex::ui::Window* g_window = nullptr;
 SDL_Joystick* g_joystick = nullptr;
 bool g_attach_failed = false;
 int g_frames = 0;
@@ -138,6 +166,11 @@ uint32_t g_sent_buttons = 0;
 int16_t g_sent_lx = 0;
 int16_t g_sent_ly = 0;
 Clock::time_point g_pulse_until{};
+Clock::time_point g_back_until{};
+// What is drawn: eased toward the stick and the jump button's targets, in physical pixels.
+float g_knob_x = 0.0f;
+float g_knob_y = 0.0f;
+float g_jump_scale = 1.0f;
 rex::ui::ImmediateDrawer* g_immediate = nullptr;
 
 void NoopUpdate(void*) {}
@@ -159,17 +192,17 @@ bool EnsureAttached() {
 
   const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
   if (id == 0) {
-    REXLOG_ERROR("[touch] SDL_AttachVirtualJoystick failed: {}", SDL_GetError());
+    REXLOG_ERROR("[pad] SDL_AttachVirtualJoystick failed: {}", SDL_GetError());
     g_attach_failed = true;
     return false;
   }
   g_joystick = SDL_OpenJoystick(id);
   if (!g_joystick) {
-    REXLOG_ERROR("[touch] SDL_OpenJoystick({}) failed: {}", id, SDL_GetError());
+    REXLOG_ERROR("[pad] SDL_OpenJoystick({}) failed: {}", id, SDL_GetError());
     g_attach_failed = true;
     return false;
   }
-  REXLOG_INFO("[touch] virtual gamepad attached (joystick id {})", id);
+  REXLOG_INFO("[pad] virtual gamepad attached (joystick id {})", id);
   return true;
 }
 
@@ -180,23 +213,20 @@ void ComputeOutput(const Layout& L, Clock::time_point now, uint32_t& buttons, in
   ly = 0;
   if (s4::MenuOpen()) return;
   if (now < g_pulse_until) buttons |= 1u << SDL_GAMEPAD_BUTTON_START;
+  if (now < g_back_until) buttons |= kBackBits;
   for (const Pointer& p : g_pointers) {
     if (p.area == Area::kAction) {
       buttons |= 1u << SDL_GAMEPAD_BUTTON_SOUTH;
     } else if (p.area == Area::kDpad) {
-      const Dir d = DpadDir(L.dpad, p.x, p.y);
-      if (d.up) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_UP;
-      if (d.down) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_DOWN;
-      if (d.left) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_LEFT;
-      if (d.right) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
-      float fx = (d.right ? 1.0f : 0.0f) - (d.left ? 1.0f : 0.0f);
-      float fy = (d.down ? 1.0f : 0.0f) - (d.up ? 1.0f : 0.0f);
-      if (fx != 0.0f && fy != 0.0f) {
-        fx *= 0.7071f;
-        fy *= 0.7071f;
-      }
-      lx = ToAxis(fx);
-      ly = ToAxis(fy);
+      float ax = 0.0f;
+      float ay = 0.0f;
+      StickAxes(L.dpad, p.x, p.y, ax, ay);
+      lx = ToAxis(ax);
+      ly = ToAxis(ay);
+      if (ax > kDigitalThreshold) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
+      if (ax < -kDigitalThreshold) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_LEFT;
+      if (ay > kDigitalThreshold) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+      if (ay < -kDigitalThreshold) buttons |= 1u << SDL_GAMEPAD_BUTTON_DPAD_UP;
     }
   }
 }
@@ -272,48 +302,64 @@ void EnsureArt() {
   a.knob = MakeTexture(kPadArt_knob, kPadArt_knob_size);
   a.pause = MakeTexture(kPadArt_pause, kPadArt_pause_size);
   a.ready = a.dpad_ring && a.action_ring && a.yellow_ring && a.knob && a.pause;
-  if (!a.ready) REXLOG_WARN("[touch] pad art did not decode; drawing plain shapes");
+  if (!a.ready) REXLOG_WARN("[pad] pad art did not decode; drawing plain shapes");
 }
 
 void Quad(ImDrawList* dl, const rex::ui::ImmediateTexture* tex, float cx, float cy, float half) {
   dl->AddImage(reinterpret_cast<ImTextureID>(tex), ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half));
 }
 
-void DrawArt(ImDrawList* dl, const Layout& L) {
+void DrawArt(ImDrawList* dl, const Layout& D, float k) {
   const Art& a = art();
-  const bool dpad_held = (g_sent_buttons & kDpadBits) != 0;
+  const bool dpad_held = (g_sent_buttons & kDpadBits) != 0 || g_sent_lx != 0 || g_sent_ly != 0;
   const bool action_held = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_SOUTH)) != 0;
+  const bool back_held = (g_sent_buttons & kBackBits) != 0;
 
-  // D-pad: the ring, the yellow one while a direction is held, and the knob leaning that way.
-  const float ring_half = L.dpad.r / kRingFill;
-  Quad(dl, a.dpad_ring.get(), L.dpad.x, L.dpad.y, ring_half);
-  if (dpad_held) Quad(dl, a.yellow_ring.get(), L.dpad.x, L.dpad.y, ring_half);
-  const float knob_x = L.dpad.x + (g_sent_lx / 32767.0f) * 0.22f * L.dpad.r;
-  const float knob_y = L.dpad.y + (g_sent_ly / 32767.0f) * 0.22f * L.dpad.r;
-  Quad(dl, a.knob.get(), knob_x, knob_y, kKnobRatio * L.dpad.r / kRingFill);
+  // Stick: the ring, the yellow one while it is held, and the knob where the finger pulls it (eased).
+  const float ring_half = D.dpad.r / kRingFill;
+  Quad(dl, a.dpad_ring.get(), D.dpad.x, D.dpad.y, ring_half);
+  if (dpad_held) Quad(dl, a.yellow_ring.get(), D.dpad.x, D.dpad.y, ring_half);
+  Quad(dl, a.knob.get(), D.dpad.x + g_knob_x * k, D.dpad.y + g_knob_y * k, kKnobRatio * D.dpad.r / kRingFill);
 
-  // Action button.
-  const float action_half = L.action.r / kRingFill;
-  Quad(dl, a.action_ring.get(), L.action.x, L.action.y, action_half);
-  if (action_held) Quad(dl, a.yellow_ring.get(), L.action.x, L.action.y, action_half);
-  Quad(dl, a.knob.get(), L.action.x, L.action.y, kKnobRatio * L.action.r / kRingFill);
+  // Jump: the ring and the knob shrink to 92% while pressed, and the yellow ring shows.
+  const float action_half = D.action.r / kRingFill * g_jump_scale;
+  Quad(dl, a.action_ring.get(), D.action.x, D.action.y, action_half);
+  if (action_held) Quad(dl, a.yellow_ring.get(), D.action.x, D.action.y, action_half);
+  Quad(dl, a.knob.get(), D.action.x, D.action.y, kKnobRatio * D.action.r / kRingFill * g_jump_scale);
+
+  // BACK: the ring with its label; the yellow ring while it is pressed.
+  const float back_half = D.back.r / kRingFill;
+  Quad(dl, a.action_ring.get(), D.back.x, D.back.y, back_half);
+  if (back_held) Quad(dl, a.yellow_ring.get(), D.back.x, D.back.y, back_half);
 
   // Pause.
-  Quad(dl, a.pause.get(), L.pause.x, L.pause.y, L.pause.r / kPauseFill);
+  Quad(dl, a.pause.get(), D.pause.x, D.pause.y, D.pause.r / kPauseFill);
 }
 
-void DrawPlain(ImDrawList* dl, const Layout& L) {
+void DrawLabels(const Layout& D, float k) {
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.6f * k);
+  const ImVec2 ts = ImGui::CalcTextSize("BACK");
+  ImGui::GetBackgroundDrawList()->AddText(ImVec2(D.back.x - ts.x * 0.5f, D.back.y - ts.y * 0.5f),
+                                          IM_COL32(255, 255, 255, 230), "BACK");
+  ImGui::PopFont();
+}
+
+void DrawPlain(ImDrawList* dl, const Layout& D, float k) {
   const ImU32 fill = IM_COL32(255, 255, 255, 40);
   const ImU32 fill_on = IM_COL32(255, 255, 255, 120);
   const ImU32 edge = IM_COL32(255, 255, 255, 150);
-  const bool dpad_held = (g_sent_buttons & kDpadBits) != 0;
+  const bool dpad_held = (g_sent_buttons & kDpadBits) != 0 || g_sent_lx != 0 || g_sent_ly != 0;
   const bool action_held = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_SOUTH)) != 0;
-  dl->AddCircleFilled(ImVec2(L.dpad.x, L.dpad.y), L.dpad.r, dpad_held ? fill_on : fill, 64);
-  dl->AddCircle(ImVec2(L.dpad.x, L.dpad.y), L.dpad.r, edge, 64, 3.0f);
-  dl->AddCircleFilled(ImVec2(L.action.x, L.action.y), L.action.r, action_held ? fill_on : fill, 64);
-  dl->AddCircle(ImVec2(L.action.x, L.action.y), L.action.r, edge, 64, 3.0f);
-  dl->AddRect(ImVec2(L.pause.x - L.pause.r, L.pause.y - L.pause.r), ImVec2(L.pause.x + L.pause.r, L.pause.y + L.pause.r),
+  const bool back_held = (g_sent_buttons & kBackBits) != 0;
+  dl->AddCircleFilled(ImVec2(D.dpad.x, D.dpad.y), D.dpad.r, dpad_held ? fill_on : fill, 64);
+  dl->AddCircle(ImVec2(D.dpad.x, D.dpad.y), D.dpad.r, edge, 64, 3.0f);
+  dl->AddCircleFilled(ImVec2(D.action.x, D.action.y), D.action.r, action_held ? fill_on : fill, 64);
+  dl->AddCircle(ImVec2(D.action.x, D.action.y), D.action.r, edge, 64, 3.0f);
+  dl->AddCircleFilled(ImVec2(D.back.x, D.back.y), D.back.r, back_held ? fill_on : fill, 48);
+  dl->AddCircle(ImVec2(D.back.x, D.back.y), D.back.r, edge, 48, 2.5f);
+  dl->AddRect(ImVec2(D.pause.x - D.pause.r, D.pause.y - D.pause.r), ImVec2(D.pause.x + D.pause.r, D.pause.y + D.pause.r),
               edge, 4.0f, 0, 2.0f);
+  (void)k;
 }
 
 class TouchListener final : public rex::ui::WindowInputListener {
@@ -325,17 +371,22 @@ class TouchListener final : public rex::ui::WindowInputListener {
     const Layout L = MakeLayout(float(window_->GetActualPhysicalWidth()), float(window_->GetActualPhysicalHeight()));
     if (L.w <= 0.0f || L.h <= 0.0f) return;
 
+    const uint32_t id = e.pointer_id();
+    const float x = e.x();
+    const float y = e.y();
+    const rex::ui::TouchEvent::Action action = e.action();
+
     if (s4::MenuOpen()) {
-      // The menu is up: its windows get the touches, and the pad lets go of whatever it held.
+      // The port menu is up: its windows get the touches. BACK closes it; the pad lets go of whatever it held.
+      if (action == rex::ui::TouchEvent::Action::kDown && HitTest(L, x, y) == Area::kBack) {
+        REXLOG_INFO("[pad] BACK con el menu abierto: lo cierra");
+        s4::ToggleMenu();
+      }
       g_pointers.clear();
       Sync(L, now);
       return;
     }
 
-    const uint32_t id = e.pointer_id();
-    const float x = e.x();
-    const float y = e.y();
-    const rex::ui::TouchEvent::Action action = e.action();
     switch (action) {
       case rex::ui::TouchEvent::Action::kDown: {
         const Area area = HitTest(L, x, y);
@@ -364,10 +415,14 @@ class TouchListener final : public rex::ui::WindowInputListener {
       case rex::ui::TouchEvent::Action::kCancel: {
         auto it = std::find_if(g_pointers.begin(), g_pointers.end(), [id](const Pointer& p) { return p.id == id; });
         if (it != g_pointers.end()) {
-          const bool quick_tap = action == rex::ui::TouchEvent::Action::kUp && now - it->down < kTapMax;
-          if (it->area == Area::kPause && !it->long_fired && quick_tap) {
+          const bool released = action == rex::ui::TouchEvent::Action::kUp;
+          if (it->area == Area::kPause && !it->long_fired && released && now - it->down < kTapMax) {
             g_pulse_until = now + kStartPulse;
             REXLOG_INFO("[pad] pausa: START (toque corto)");
+          }
+          if (it->area == Area::kBack && released) {
+            g_back_until = now + kBackPulse;
+            REXLOG_INFO("[pad] BACK (y B) al soltar");
           }
           g_pointers.erase(it);
         }
@@ -389,19 +444,34 @@ class PadDialog final : public rex::ui::ImGuiDialog {
   // Dialogs retain themselves; this one lives as long as the app.
   void OnDraw(ImGuiIO& io) override {
     if (++g_frames < kAttachDelayFrames) return;
-    const Layout L = MakeLayout(io.DisplaySize.x, io.DisplaySize.y);
-    if (L.w <= 0.0f || L.h <= 0.0f) return;
+    if (!g_window) return;
+    // The same physical size the touches use, so the drawn pad is where the touches land.
+    const float pw = float(g_window->GetActualPhysicalWidth());
+    const float ph = float(g_window->GetActualPhysicalHeight());
+    if (pw <= 0.0f || ph <= 0.0f) return;
+    const Layout L = MakeLayout(pw, ph);
     const auto now = Clock::now();
     CheckHold(now);
     Sync(L, now);  // also lets go of the pad while the port menu is up
+
+    // Ease the knob and the jump button toward their targets (as the C# port does).
+    const float travel = kStickTravel * L.dpad.r;
+    g_knob_x += (g_sent_lx / 32767.0f * travel - g_knob_x) * kKnobLerp;
+    g_knob_y += (g_sent_ly / 32767.0f * travel - g_knob_y) * kKnobLerp;
+    const float jump_target = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_SOUTH)) ? kJumpPressScale : 1.0f;
+    g_jump_scale += (jump_target - g_jump_scale) * kJumpLerp;
+
     if (s4::MenuOpen()) return;
 
     EnsureArt();
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const float k = io.DisplaySize.x / pw;
+    const Layout D = Scale(L, k);
     if (art().ready) {
-      DrawArt(dl, L);
+      DrawArt(dl, D, k);
+      DrawLabels(D, k);
     } else {
-      DrawPlain(dl, L);
+      DrawPlain(dl, D, k);
     }
   }
 };
@@ -412,6 +482,7 @@ void Register(rex::ui::Window* window, rex::ui::ImGuiDrawer* drawer, rex::ui::Im
   static bool registered = false;
   if (registered) return;
   registered = true;
+  g_window = window;
   g_immediate = immediate;
   // Both live as long as the app.
   auto* listener = new TouchListener(window);

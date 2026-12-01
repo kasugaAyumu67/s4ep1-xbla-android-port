@@ -24,6 +24,8 @@ cmake -S app -B app/build-android -G Ninja \
   -DANDROID_STL=c++_shared \
   -DCMAKE_BUILD_TYPE=Release \
   -DREXSDK_DIR="$ROOT/sdk" \
+  -DBUILD_TYPE=Android \
+  -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=THIN \
   > out/android_game_configure.log 2>&1 || { tail -n 80 out/android_game_configure.log; echo "::error::Falló el configure del juego para Android"; exit 1; }
 
 set +e
@@ -51,9 +53,9 @@ copy_lib() {
   echo "$name <- $src"
 }
 copy_lib libmain.so "$(find app/build-android -name libmain.so -type f | head -1)"
-copy_lib librexgpu-xenos.so "$(find app/build-android sdk/out/linux-arm64 -name librexgpu-xenos.so -type f | head -1)"
+copy_lib librexgpu-xenos.so "$(find app-build-android sdk/out/linux-arm64 -name librexgpu-xenos.so -type f | head -1)"
 # The SDK's Android build writes to sdk/out/linux-arm64 (the host build is sdk/out/linux-amd64, x86_64).
-copy_lib librexruntime.so "$(find app/build-android sdk/out/linux-arm64 -name librexruntime.so -type f | head -1)"
-copy_lib libSDL3.so "$(find app/build-android sdk/out/linux-arm64 sdk/build-android -name libSDL3.so -type f | head -1)"
+copy_lib librexruntime.so "$(find app-build-android sdk/out/linux-arm64 -name librexruntime.so -type f | head -1)"
+copy_lib libSDL3.so "$(find app-build-android sdk/out/linux-arm64 sdk/build-android -name libSDL3.so -type f | head -1)"
 copy_lib libc++_shared.so "$NDK_LIBCXX"
 echo "Juego compilado para arm64-v8a."

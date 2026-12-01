@@ -38,6 +38,7 @@ namespace s4 {
 namespace {
 
 std::filesystem::path g_config_path;
+std::function<void()> g_on_present_mode_changed;  // the UI thread's only
 std::function<void(bool)> g_set_fps;
 constexpr float kScale = 2.0f;  // LoS1-nx: 1.0 was too small in handheld
 std::atomic<bool> g_open{false};
@@ -264,7 +265,8 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
       }
       ImGui::SameLine();
       if (ImGui::Button("Close", ImVec2(280 * s, 0))) Close();
-      ImGui::TextDisabled("Close keeps the FPS and stick changes until the game is restarted.");
+      ImGui::TextDisabled("Close keeps the FPS, stick and vsync changes only until the game is restarted. "
+                          "Save and close writes them to sonic4.toml.");
       if (!message_.empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", message_.c_str());
     }
     ImGui::End();
@@ -281,6 +283,8 @@ class S4MenuDialog final : public rex::ui::ImGuiDialog {
   static void SetVsync(bool on) {
     g_now.vsync = on;
     rex::cvar::SetFlagByName("vulkan_allow_present_mode_mailbox", on ? "false" : "true");
+    // The presenter picks the present mode when it creates the swapchain, so ask it to create one now.
+    if (g_on_present_mode_changed) g_on_present_mode_changed();
   }
   static void SetDeadzone(int v) {
     g_now.deadzone = v;
@@ -314,9 +318,10 @@ bool MenuOpen() {
 }
 
 void RegisterMenu(rex::ui::ImGuiDrawer* drawer, const std::filesystem::path& config_path,
-                  std::function<void(bool)> set_fps) {
+                  std::function<void(bool)> set_fps, std::function<void()> on_present_mode_changed) {
   g_config_path = config_path;
   g_set_fps = std::move(set_fps);
+  g_on_present_mode_changed = std::move(on_present_mode_changed);
   g_drawer = drawer;
   if (!g_read) {
     g_start = g_now = ReadChoices();

@@ -198,6 +198,10 @@ struct RawImage {
 // only to the UI thread.
 class Presenter {
  public:
+  // Recreates the swapchain on the next UI thread paint, so a change of a present mode cvar (vsync) takes effect
+  // without a restart. Only the UI thread may call it.
+  void RequestSwapchainRecreateFromUIThread();
+
   // May be actually called on the UI thread even if statically_from_ui_thread
   // is false, such as when the guest output is refreshed by the UI thread.
   using HostGpuLossCallback =
@@ -1099,6 +1103,8 @@ class Presenter {
   // deferred and be handled by the tail of PaintFromUIThread for consistency
   // with what PaintFromUIThread does internally.
   bool is_in_ui_thread_paint_ = false;
+  // UI thread only. Set by RequestSwapchainRecreateFromUIThread, consumed by PaintFromUIThread.
+  bool swapchain_recreate_requested_ = false;
   bool request_guest_output_paint_after_current_ui_thread_paint_;
   bool request_ui_paint_after_current_ui_thread_paint_;
 

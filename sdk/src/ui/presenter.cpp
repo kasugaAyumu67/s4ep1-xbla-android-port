@@ -541,6 +541,11 @@ void Presenter::OnSurfaceResizeFromUIThread() {
   }
 }
 
+void Presenter::RequestSwapchainRecreateFromUIThread() {
+  swapchain_recreate_requested_ = true;
+  RequestPaintOrConnectionRecoveryViaWindow(true);
+}
+
 void Presenter::PaintFromUIThread(bool force_paint) {
   // If there is no surface, this will be a no-op, nothing outdated, nothing to
   // paint. However, an explicit monitor check is needed because UI framerate
@@ -568,7 +573,7 @@ void Presenter::PaintFromUIThread(bool force_paint) {
   // connection has become outdated and has requested the UI thread to
   // reconnect).
   bool draw_ui = !ui_drawers_.empty();
-  bool do_paint = force_paint || draw_ui;
+  bool do_paint = force_paint || draw_ui || swapchain_recreate_requested_;
   // Reset ui_thread_paint_requested_ unconditionally also, regardless of
   // whether the UI needs to be drawn - the flag may be set to try reconnecting,
   // for example.
@@ -588,6 +593,14 @@ void Presenter::PaintFromUIThread(bool force_paint) {
     // outdated surface.
     if (paint_mode_ == PaintMode::kGuestOutputThreadImmediately) {
       SetPaintModeFromUIThread(PaintMode::kUIThreadOnRequest);
+    }
+    // A requested swapchain recreation (the present mode cvar changed): reconnect now, while the paint mode is
+    // already the UI thread's, so the swapchain is created again with the current present mode.
+    if (swapchain_recreate_requested_) {
+      swapchain_recreate_requested_ = false;
+      if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable) {
+        UpdateSurfacePaintConnectionFromUIThread(nullptr, false);
+      }
     }
     // Try to recover from the connection becoming outdated in the previous
     // paint.

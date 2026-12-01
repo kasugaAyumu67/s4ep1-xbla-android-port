@@ -89,7 +89,9 @@ class S4App : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     s4::prewarm::Register(drawer);
     s4::fps::Register(drawer);
-    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool on) { s4::fps::SetShown(on); });
+    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool on) { s4::fps::SetShown(on); }, [this] {
+      if (window() && window()->presenter()) window()->presenter()->RequestSwapchainRecreateFromUIThread();
+    });
     s4::touch::Register(window(), drawer, immediate_drawer());
   }
 

@@ -205,7 +205,14 @@ REXCVAR_DEFINE_BOOL(present_painted_profile, REX_PRESENT_PAINTED_DEFAULT_PROFILE
 // Off as a precaution. A build that broke the image also carried this change; the culprit identified
 // was the sky deferral, but this one touches output synchronization, so it was turned off to return
 // to known ground.
-REXCVAR_DEFINE_BOOL(present_sealed_lazy_refresh, false, "UI/Presenter",
+// S4ep1-nx (Android phase 1b): on for Android, where the per-frame empty submission costs the feeding thread
+// about 8 ms a paint (see the PaintAndPresent breakdown). Off on the other platforms, as before.
+#if REX_PLATFORM_ANDROID
+#define REX_PRESENT_SEALED_LAZY_DEFAULT true
+#else
+#define REX_PRESENT_SEALED_LAZY_DEFAULT false
+#endif
+REXCVAR_DEFINE_BOOL(present_sealed_lazy_refresh, REX_PRESENT_SEALED_LAZY_DEFAULT, "UI/Presenter",
                     "Remove the empty vkQueueSubmit that was done on every refresh of the game "
                     "output and seal only when that image has to be destroyed (resize or "
                     "shutdown). When off it goes back to one submission per frame")
@@ -327,6 +334,10 @@ uint64_t g_painted_frames = 0;
  * report and 0 in all the others. If it says 600, the swapchain_format bug is back.
  */
 uint64_t g_painted_redone_pipelines = 0;
+// S4ep1-nx (Android phase 1b): paints in the 600 frames that got a new guest output image, and those that got
+// the same image again (the game had not drawn a new frame). Approximate: a new image is one whose slot changed.
+uint64_t g_painted_new_guest = 0;
+uint64_t g_painted_repeat_guest = 0;
 
 // The switch is read only once, on the first painted frame (with the configuration already
 // loaded). When off, not a single clock read.
@@ -406,6 +417,10 @@ void PaintedDumpIfTouches(uint32_t sends_in_flight) {
     g_painted_ns[i] = 0;
     g_painted_ns_worst[i] = 0;
   }
+  REXLOG_INFO("[presenter] guest output in the 600 paints: {} new, {} repeated (no new frame from the game)",
+              g_painted_new_guest, g_painted_repeat_guest);
+  g_painted_new_guest = 0;
+  g_painted_repeat_guest = 0;
   g_painted_redone_pipelines = 0;
 }
 
@@ -2169,6 +2184,15 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
     // multiple threads can't paint the main target at the same time).
   }
   profile = PaintedSpan(kChunkMailbox, profile);
+  if (PaintedActiveProfile() && guest_output_image) {
+    static const void* last_guest_image = nullptr;
+    if (guest_output_image.get() == last_guest_image) {
+      ++g_painted_repeat_guest;
+    } else {
+      ++g_painted_new_guest;
+      last_guest_image = guest_output_image.get();
+    }
+  }
 
   if (guest_output_image) {
     VkExtent2D max_framebuffer_extent =

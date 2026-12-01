@@ -85,3 +85,34 @@ Not done yet in phase 1: a per-frame CPU time of the game itself, and the frame-
 
 Verification: the host compiler cannot check these files (the SDK needs simde and other third-party headers). They
 must be built with the Android NDK toolchain and run on the device before the numbers are trusted.
+
+### Log of 2026-12-01 (sonic4_1_.log): the presenter is busy, the game is not
+
+- PaintAndPresent: 600 paints every 5 s (about 120 a second); mean 8.3 ms a paint. Acquire is the largest chunk (6.1 to
+  6.9 ms mean, up to 19 ms). The thread is busy almost all the time.
+- The game's guest swaps: 12 to 15 a second in the plateau. Pacer steps: 630 to 670 every 10 s.
+- The same signature as the Switch note (about 8.6 ms a paint, GPU idle during the feed): the NX project found it on
+  the console too.
+
+### Changes in the next step (phase 1b and the first test of phase 2)
+
+- Counter: "[presenter] guest output in the 600 paints: N new, M repeated". Approximate: a new image is one whose slot
+  changed. Repeats are the paints that redraw the last game frame.
+- present_sealed_lazy_refresh is now on by default on Android (was off everywhere). It removes the empty
+  vkQueueSubmit on every refresh; the seal happens only when the guest image is destroyed. Turn it off by setting
+  present_sealed_lazy_refresh = false in the config if it breaks the picture.
+
+### What to check in the next log
+
+- The breakdown: does the mean PaintAndPresent time fall from 8.3 ms? Does "pipeline" or "effects" change?
+- The guest swaps per second: does the plateau of 12 to 15 rise?
+- The repeated count: if it is most of the 120 paints, the presenter is redrawing the same frame and the game is the
+  limit.
+- Picture: any tearing, a black frame, or a crash at a level change or resize.
+
+### Not done here
+
+- The shipped shader cache: no shipped_shaders folder is on the device (no "[shaders] copied" line). That is a data
+  step: copy the shipped_shaders folder from the game folder to the app's external storage. No code change.
+- The pacer hold (s4_pacer_fix) on Android: needs a Present hook on the guest side for the Vulkan path. Next after
+  this test.

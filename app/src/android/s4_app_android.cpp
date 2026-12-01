@@ -50,7 +50,8 @@ banjo_renut_dynamic_steps = 2
 banjo_renut_dynamic_gpu_ms = 20.0
 banjo_renut_dynamic_up_s = 0.5
 msaa_level = 2
-)";
+renut_aspect_ratio = "Auto"
+";
 
 }  // namespace
 

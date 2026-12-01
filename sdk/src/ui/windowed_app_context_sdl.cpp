@@ -169,6 +169,16 @@ void SDLWindowedAppContext::ProcessEvent(SDL_Event& event) {
       }
       break;
     }
+    // Touch screens (Android): fingers become TouchEvents, which the ImGui drawer and the S4 touch pad take.
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_CANCELED: {
+      if (WindowSDL* window = GetWindow(event.tfinger.windowID)) {
+        window->HandleTouchEvent(event);
+      }
+      break;
+    }
     case SDL_EVENT_DROP_FILE: {
       if (WindowSDL* window = GetWindow(event.drop.windowID)) {
         window->HandleDropEvent(event);

@@ -41,6 +41,7 @@ std::filesystem::path g_config_path;
 std::function<void(bool)> g_set_fps;
 constexpr float kScale = 2.0f;  // LoS1-nx: 1.0 was too small in handheld
 std::atomic<bool> g_open{false};
+rex::ui::ImGuiDrawer* g_drawer = nullptr;  // set by RegisterMenu, used by ToggleMenu
 
 // The menu's choices. Read from the settings when the menu opens; the live ones are applied at once, the rest are
 // written by Save and take effect at the next start.
@@ -270,6 +271,15 @@ void S4MenuDialog::OnClose() {
 
 }  // namespace
 
+void ToggleMenu() {
+  if (g_menu) {
+    g_menu->RequestClose();
+  } else if (g_drawer) {
+    g_now.fps = rex::cvar::GetFlagByName("banjo_show_fps") == "true";  // F1 may have changed it
+    g_menu = new S4MenuDialog(g_drawer);
+  }
+}
+
 bool MenuOpen() {
   return g_open.load(std::memory_order_relaxed);
 }
@@ -278,6 +288,7 @@ void RegisterMenu(rex::ui::ImGuiDrawer* drawer, const std::filesystem::path& con
                   std::function<void(bool)> set_fps) {
   g_config_path = config_path;
   g_set_fps = std::move(set_fps);
+  g_drawer = drawer;
   if (!g_read) {
     g_start = g_now = ReadChoices();
     g_read = true;
@@ -285,14 +296,7 @@ void RegisterMenu(rex::ui::ImGuiDrawer* drawer, const std::filesystem::path& con
                 "stick dead zone {} %; config {}",
                 g_start.fps, g_start.handheld, g_start.docked, g_start.gpu, g_start.deadzone, config_path.string());
   }
-  rex::ui::RegisterBind("bind_s4_menu", "F8", "Toggle the port menu (- and + on the Switch)", [drawer] {
-    if (g_menu) {
-      g_menu->RequestClose();
-    } else {
-      g_now.fps = rex::cvar::GetFlagByName("banjo_show_fps") == "true";  // F1 may have changed it
-      g_menu = new S4MenuDialog(drawer);
-    }
-  });
+  rex::ui::RegisterBind("bind_s4_menu", "F8", "Toggle the port menu (- and + on the Switch)", [] { ToggleMenu(); });
 }
 
 }  // namespace s4

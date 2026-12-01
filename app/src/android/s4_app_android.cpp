@@ -14,8 +14,12 @@
 
 #include <SDL3/SDL_system.h>
 
+#include "android/s4_touch_pad.h"
+#include "s4/s4_menu.h"
+
 #include <filesystem>
 #include <mutex>
+#include <system_error>
 
 #include <android/log.h>
 #include <spdlog/sinks/base_sink.h>
@@ -25,6 +29,7 @@ namespace {
 constexpr std::string_view kAndroidBuiltInConfig = R"(
 gpu_plugin = "xenos"
 vulkan_dynamic_rendering = false
+input_backend = "sdl"
 )";
 
 }  // namespace
@@ -64,12 +69,20 @@ class S4App : public rex::ReXApp {
   static std::unique_ptr<rex::ui::WindowedApp> Create(rex::ui::WindowedAppContext& ctx) {
     // The executable's folder on Android is /system/bin (read-only), so the log goes to the app's own storage.
     // Set before the app starts: logging is set up in SetupEnvironment, before any hook of this class runs.
-    REXCVAR_SET(log_file, (InternalStorage() / "sonic4.log").string());
+    REXCVAR_SET(log_file, (LogFolder() / "sonic4.log").string());
     return std::unique_ptr<S4App>(new S4App(ctx, "sonic4", PPCImageConfig));
   }
 
  protected:
   std::string_view BuiltInConfig() const override { return kAndroidBuiltInConfig; }
+
+  // The on-screen gamepad (MENU button opens the port menu). The port menu has the pad while it is open.
+  bool AppOverlayOpen() const override { return s4::MenuOpen(); }
+
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool) {});
+    s4::touch::Register(window(), drawer, immediate_drawer());
+  }
 
   void OnPostInitLogging() override { rex::AddSink(std::make_shared<LogcatSink>()); }
 
@@ -85,6 +98,17 @@ class S4App : public rex::ReXApp {
   }
 
  private:
+  // The log goes to the app's external folder (Android/data/com.s4ep1.nx/files), so it can be read with the phone's
+  // file manager or over USB without adb. Falls back to the internal folder.
+  static std::filesystem::path LogFolder() {
+    const char* external = SDL_GetAndroidExternalStoragePath();
+    std::filesystem::path folder =
+        (external && *external) ? std::filesystem::path(external) : InternalStorage();
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    return folder;
+  }
+
   static std::filesystem::path InternalStorage() {
     const char* path = SDL_GetAndroidInternalStoragePath();
     return path ? std::filesystem::path(path) : std::filesystem::path("/data/local/tmp/sonic4");

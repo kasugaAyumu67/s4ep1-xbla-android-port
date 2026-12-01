@@ -567,6 +567,32 @@ void WindowSDL::HandleTextInputEvent(SDL_Event& event) {
   }
 }
 
+void WindowSDL::HandleTouchEvent(SDL_Event& event) {
+  TouchEvent::Action action;
+  switch (event.type) {
+    case SDL_EVENT_FINGER_DOWN:
+      action = TouchEvent::Action::kDown;
+      break;
+    case SDL_EVENT_FINGER_UP:
+      action = TouchEvent::Action::kUp;
+      break;
+    case SDL_EVENT_FINGER_MOTION:
+      action = TouchEvent::Action::kMove;
+      break;
+    case SDL_EVENT_FINGER_CANCELED:
+      action = TouchEvent::Action::kCancel;
+      break;
+    default:
+      return;
+  }
+  // SDL reports finger positions normalized to the window (0..1); listeners expect physical pixels.
+  const float width = float(GetActualPhysicalWidth());
+  const float height = float(GetActualPhysicalHeight());
+  WindowDestructionReceiver destruction_receiver(this);
+  TouchEvent e(this, uint32_t(event.tfinger.fingerID), action, event.tfinger.x * width, event.tfinger.y * height);
+  OnTouchEvent(e, destruction_receiver);
+}
+
 void WindowSDL::HandleMouseEvent(SDL_Event& event) {
   // SDL3 reports float window coordinates; listeners expect physical pixels.
   float density = GetPixelDensity();

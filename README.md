@@ -1,4 +1,6 @@
-# S4ep1-nx
+
+
+# <h1 align="center">Sonic 4 ep 1 XBLA Android Port</h1>
 
 A native Nintendo Switch (and PC) port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 XBLA, 2010), made with
 [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation, following

@@ -78,6 +78,9 @@ enum class GammaRampType {
 // rexcore (src/graphics/guest_swap_count.cpp), not in the plugin: the app cannot see the plugin's symbols.
 void NoteGuestSwap();
 uint64_t GuestSwapCount();
+// S4ep1-nx (Android phase 1): vertex memexport draws skipped on devices without vertexPipelineStoresAndAtomics.
+void NoteMemexportSkip();
+uint64_t MemexportSkipCount();
 
 class CommandProcessor {
  public:

@@ -17,6 +17,9 @@ add_library(renut SHARED
     src/android/s4_fps_android.cpp
     # The "Compiling shaders" screen at start-up.
     src/android/s4_prewarm_dialog.cpp
+    # The game-speed line: frame pacer steps every 10 s ([s4 speed]). The Present counters in that line stay at 0
+    # here: the Present hook that feeds them is Renut's (not built for Android). See docs/performance-plan.md.
+    src/s4/s4_speed_diag.cpp
 )
 set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
 target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

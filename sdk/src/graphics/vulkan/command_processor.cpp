@@ -3683,6 +3683,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
 #if REX_PLATFORM_ANDROID
       // Mobile GPUs (Mali): such draws are skipped, as a draw that was done with nothing submitted. Logged once.
       static bool logged_skip = false;
+      rex::graphics::NoteMemexportSkip();
       if (!logged_skip) {
         logged_skip = true;
         REXGPU_ERROR(

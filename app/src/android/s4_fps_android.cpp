@@ -77,6 +77,9 @@ void LogGuestRate() {
   const uint64_t count = rex::graphics::GuestSwapCount();
   REXLOG_INFO("[fps] guest swaps: {:.1f} per second over the last {:.1f} s ({} total)",
               double(count - last_count) / seconds, seconds, count);
+  // S4ep1-nx (Android phase 1): memexport draws skipped on this device (vertexPipelineStoresAndAtomics missing),
+  // so a missing-geometry problem shows up here as a rising count instead of a single line at the first skip.
+  REXLOG_INFO("[fps] memexport draws skipped: {} total", rex::graphics::MemexportSkipCount());
 #if __ANDROID_API__ >= 30
   LogThermal();
 #endif

@@ -581,6 +581,10 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
            shader_storage_file_);
   }
 
+  // S4ep1-nx: how much was on disk (the start-up log had no sign of it).
+  REXGPU_INFO("Pipeline storage {:08X}: {} descriptions on disk, {} shader modifications to translate",
+              title_id, pipeline_stored_descriptions.size(), shader_translations_needed.size());
+
   // Translate shader modifications needed for stored pipelines.
   for (const std::pair<uint64_t, uint64_t>& translation_needed : shader_translations_needed) {
     auto shader_it = shaders_.find(translation_needed.first);
@@ -3728,7 +3732,12 @@ void VulkanPipelineCache::StorageWriteThread() {
     bool write_pipeline = false;
     {
       std::unique_lock<std::mutex> lock(storage_write_request_lock_);
-      if (storage_write_thread_shutdown_) {
+      if (storage_write_thread_shutdown_ && storage_write_shader_queue_.empty() &&
+          storage_write_pipeline_queue_.empty()) {
+        // S4ep1-nx: the queues are written before the files close (below, nothing queued is dropped); the last
+        // batch is flushed here, so it is on disk when the process ends.
+        if (shader_storage_file_) fflush(shader_storage_file_);
+        if (pipeline_storage_file_) fflush(pipeline_storage_file_);
         return;
       }
       if (!storage_write_shader_queue_.empty()) {
@@ -3747,7 +3756,9 @@ void VulkanPipelineCache::StorageWriteThread() {
         storage_write_flush_pipelines_ = false;
         flush_pipelines = true;
       }
-      if (!shader && !write_pipeline) {
+      // S4ep1-nx: a pending flush runs now. Before, the thread waited first, so the last batch stayed in the stdio
+      // buffer until the next pipeline was made (and was lost when the app closed).
+      if (!shader && !write_pipeline && !flush_shaders && !flush_pipelines) {
         storage_write_request_cond_.wait(lock);
         continue;
       }

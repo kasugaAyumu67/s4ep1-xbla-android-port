@@ -97,9 +97,38 @@ class S4App : public rex::ReXApp {
     paths.cache_root = internal / "cache";
     paths.metadata_root = internal / "metadata";
     paths.config_path = internal / "sonic4.toml";
+    CopyShippedShaders(paths.game_data_root, paths.cache_root);
   }
 
  private:
+  // The shipped shader storage: game_root/shipped_shaders/*.xpso and *.xsh, made from a play session (see
+  // docs/shipped-shaders.md). Copied into the cache where the game reads it, so the pipelines it uses are created at
+  // start-up. A copy is replaced only when the shipped file is larger than the one in the cache (the cache grows as
+  // the game makes new pipelines).
+  static void CopyShippedShaders(const std::filesystem::path& game_root, const std::filesystem::path& cache_root) {
+    const std::filesystem::path shipped = game_root / "shipped_shaders";
+    const std::filesystem::path target = cache_root / "shaders" / "shareable";
+    std::error_code ec;
+    if (!std::filesystem::is_directory(shipped, ec)) return;
+    std::filesystem::create_directories(target, ec);
+    std::filesystem::directory_iterator it(shipped, ec);
+    if (ec) return;
+    for (const auto& entry : it) {
+      const std::filesystem::path src = entry.path();
+      const std::string ext = src.extension().string();
+      if (ext != ".xpso" && ext != ".xsh") continue;
+      if (!entry.is_regular_file(ec)) continue;
+      const std::filesystem::path dst = target / src.filename();
+      const auto src_size = std::filesystem::file_size(src, ec);
+      if (std::filesystem::exists(dst, ec) && std::filesystem::file_size(dst, ec) >= src_size) continue;
+      if (std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec)) {
+        REXLOG_INFO("[shaders] copied the shipped {} ({} bytes) to the cache", src.filename().string(), src_size);
+      } else {
+        REXLOG_WARN("[shaders] could not copy {}: {}", src.filename().string(), ec.message());
+      }
+    }
+  }
+
   // The log goes to the app's external folder (Android/data/com.s4ep1.nx/files), so it can be read with the phone's
   // file manager or over USB without adb. Falls back to the internal folder.
   static std::filesystem::path LogFolder() {

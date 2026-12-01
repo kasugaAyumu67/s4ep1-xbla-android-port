@@ -10,15 +10,9 @@ A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 XBLA, 201
 
 ## Status
 
-Version **1.0**: played start to finish.
+-In development, the game boots with audio and the touch controls working but the game runs with a lot of inconsistencies in the performance
 
-| | |
-| --- | --- |
-| Switch | Plays at a steady 60 fps at stock clocks, drawn at 960x540 in handheld and 1296x729 docked. Played start to finish |
-| PC | Builds and plays (Vulkan or D3D12, or the emulated GPU); no PC release yet |
-| Port menu | Hold **-** and **+** together: FPS counter, handheld and docked resolution, handheld GPU profile, stick dead zone; Save and close keeps the choices |
-
-Known issues: see [Known issues](#known-issues). Session notes: [docs/progress-log.md](docs/progress-log.md).
+-No release yet
 
 ## What you need
 
@@ -32,7 +26,7 @@ Known issues: see [Known issues](#known-issues). Session notes: [docs/progress-l
 
 ## Port menu
 
-Hold **-** and **+** together (F8 on the PC). The game pauses its input while the menu is open.
+Press the `menu` button in the layout
 
 | Setting | Choices | Takes effect |
 | --- | --- | --- |

@@ -44,6 +44,12 @@ REXCVAR_DEFINE_INT32(audio_sdl_burst_frames, 0, "Audio",
 // reports 6 ch at 48 kHz; this tests the multichannel path against stereo. Not compiled for other platforms.
 REXCVAR_DEFINE_BOOL(audio_sdl_force_stereo, false, "Audio",
                     "Android diagnostic: open the output as stereo even when the device reports more channels.");
+// S4ep1-nx (Android only): SDL's AAudio low-latency mode (SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, on in SDL by default)
+// gives a buffer of a few milliseconds, so a short CPU hiccup in the game becomes a gap. Off (default): AAudio's
+// normal mode, a bigger buffer. LibertyRecompAndroid 0.5.9.3 made the same change for its audio stutter.
+REXCVAR_DEFINE_BOOL(audio_android_low_latency, false, "Audio",
+                    "Android: SDL's AAudio low-latency mode. Off = normal mode with a bigger buffer (fewer gaps, "
+                    "about 20 to 40 ms more delay). On = SDL's default.");
 #endif
 REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",
                     "Diagnostic: a thread requests a game frame every 5.333 ms (like the pump of the "
@@ -156,6 +162,11 @@ SDLAudioDriver::~SDLAudioDriver() {
 bool SDLAudioDriver::Initialize() {
   // Set audio category for proper OS audio handling
   SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
+#if REX_PLATFORM_ANDROID
+  // The hint has to be set before the audio subsystem starts (SDL's own documentation).
+  SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, REXCVAR_GET(audio_android_low_latency) ? "1" : "0");
+  REXAPU_INFO("audio: SDL Android low-latency mode {}", REXCVAR_GET(audio_android_low_latency) ? "on" : "off");
+#endif
 
   // Set app name for audio device identification
   SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "rexglue");

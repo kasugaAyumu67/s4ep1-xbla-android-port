@@ -2,6 +2,30 @@
 
 Newest first.
 
+## 2026-12-02 (audio, other ports): SDL's low-latency mode on Android
+
+- The bundled SDL is 3.5.0. The SDL 3.2.10 Android crackling was fixed in 3.2.12, so that bug is not in this build.
+- SDL's AAudio backend (sdk/thirdparty/sdl3/src/audio/aaudio/SDL_aaudio.c) opens the stream in LOW_LATENCY performance
+  mode unless SDL_HINT_ANDROID_LOW_LATENCY_AUDIO is "0". That hint is on by default. SDL's own header says: "Some
+  devices have poor quality output when this is enabled". The repo never set it, so every Android build so far ran
+  in the low-latency mode, with a buffer of a few milliseconds.
+- LibertyRecompAndroid (vaduur, 0.5.9.3, GTA IV on the same stack: ReXGlue, SDL3, Vulkan) fixed its audio stutter the
+  same way: "Audio now opens in Android's normal mode instead of its low-latency mode, whose buffer is only a few
+  milliseconds long. Short CPU hiccups no longer turn into gaps." Its 0.5.7.7 notes also tie audio queue length to
+  the lag (--audio_maxqframes=32, about 170 ms); the repo's audio_maxqframes default is 8 (about 43 ms).
+- Change (Android only, sdk/src/audio/sdl/sdl_audio_driver.cpp): cvar audio_android_low_latency, default off. Before
+  SDL's audio subsystem starts, the hint is set to "0" (off) or "1" (on, SDL's default).
+- Checked on the host: desktop branch compiles; Android branch compiles with the macro forced on. Not built with the
+  NDK, not run on a device.
+- Evidence to look for on the next run: logcat lines from SDL's AAudio backend, "Audio playback underflow, missed N
+  frames", should be fewer or gone. If they are still there with the mode off, the underflows come from the guest's
+  audio production (our queue ran dry), not from the device buffer. Compare with the audio_dump_output_s dump.
+
+Not changed (candidates for later, each needs its own test):
+- audio_maxqframes 8 to 16 or 32: more queue, more lag. Only if the mode change does not stop the gaps.
+- The audio worker thread runs at normal priority on Android (the Switch raises it, audio_diag_critical_priority only
+  acts on Win32). No Android API for it has been checked yet.
+
 ## 2026-12-02 (later): ultrawide, the screen-size constants and the load sites in default.xex
 
 - sonic4.toml not showing for the player: the phone still had the build from before the change. The file only appears

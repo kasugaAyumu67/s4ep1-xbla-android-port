@@ -2,6 +2,28 @@
 
 Newest first.
 
+## 2026-12-02 (evening): device log sonic4.log (18:47), the first run of the Android changes
+
+Result of the changes (from the log, 18:47:37 to 18:48:22):
+- Audio worker: "[audio] worker thread tid 10866 at nice -16" was accepted by the device.
+- Performance hint: "[s4 hint] session created" (Android 13 or newer). Guest work per frame is now 0.83 ms (was 3.1 ms,
+  the interval figure was the old wrong report).
+- Present hold: active. "held back 352 / 410 / 274 / 393" against "woke 174 / 104 / 106 / 53" in the four 10 s windows,
+  77 percent held. Guest swaps rose from 38 to 44 a second on average (min 35.7, max 55.3).
+- Pacer steps are still about 75 a second, 1.7 per swap (was 1.9). The hold removed a share of the wakes, but the rest of
+  the extra steps come from the deadline itself, not the Presents. Next: read sub_82488738 (sets the deadline) against
+  the NX note before changing anything.
+- Audio did NOT improve in the way it was expected: silence 11.5 to 12.5 percent in every window, the same whatever the
+  swaps (35.7 to 55.3). The queue minimum is still 0 and the prefill of 3 frames does not keep it up. A constant share
+  of silence that does not follow the game's frame rate points at the audio producer: it makes frames more slowly than
+  the device plays them (5.33 ms each). Not yet measured.
+- No shipped shader cache in this session ("0 descriptions on disk"); 86 pipelines created, all between 18:47 and 18:48.
+
+Change in this step (log only, no behaviour change): sdk/src/audio/audio_system.cpp, audio_android_producer_stats (on by
+default on Android). Every 10 s: "[audio] producer 10 s: N frames made ..., callback mean/worst ms, waiting for the device
+mean/worst ms, busy percent". If the callback mean is near 5.33 ms or the busy share is near 100 percent, the producer
+is the limit; if the wait is long, the device is not asking and the cause is elsewhere.
+
 ## 2026-12-02 (late): Android changes from the 17:50 log (audio, Present hold, perf hint); NOT built or run
 
 Evidence (sonic4_1_.log, 17:50:50 to 17:54:25, Poco X8 Pro Max, Mali-G925): guest swaps mean 38.2 a second (min 29.2,

@@ -26,6 +26,9 @@
 #include <rex/cvar.h>
 #include <rex/platform.h>
 #include <rex/logging.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
 #if REX_PLATFORM_ANDROID
 #include <sys/resource.h>
 #include <sys/types.h>
@@ -47,6 +50,12 @@ REXCVAR_DEFINE_INT32(audio_android_prefill, REX_PLATFORM_ANDROID ? 3 : 0, "Audio
 REXCVAR_DEFINE_BOOL(audio_android_nice, REX_PLATFORM_ANDROID ? true : false, "Audio",
                     "Android: the Audio Worker thread at nice -16 (Process.THREAD_PRIORITY_AUDIO), so the game's other "
                     "threads do not delay its frames.");
+// S4ep1-nx (Android): the producer's own timing, every 10 s: how long each game audio frame takes to make (the guest
+// callback), how long the worker waits for the device to ask for one, and the share of wall time it is busy. A frame
+// is 5.33 ms of audio: a mean callback near or above that means the game cannot make audio as fast as the device
+// plays it. Log only.
+REXCVAR_DEFINE_BOOL(audio_android_producer_stats, REX_PLATFORM_ANDROID ? true : false, "Audio",
+                    "Android: every 10 s, the audio worker's frame time, wait time and busy share (log only).");
 REXCVAR_DEFINE_BOOL(audio_diag_critical_priority, false, "Audio",
                     "Diagnostic (PC only): Audio Worker and XMA Decoder at time-critical priority, "
                     "as on the Switch, where they run above the game threads and do not yield the "
@@ -134,6 +143,33 @@ X_STATUS AudioSystem::Setup(system::KernelState* kernel_state) {
   return X_STATUS_SUCCESS;
 }
 
+namespace {
+// Producer statistics for audio_android_producer_stats (worker thread only).
+struct ProducerStats {
+  std::chrono::steady_clock::time_point window_start{};
+  uint64_t frames = 0;
+  uint64_t busy_ns = 0, worst_busy_ns = 0;
+  uint64_t wait_ns = 0, worst_wait_ns = 0;
+  void Report(std::chrono::steady_clock::time_point now) {
+    if (window_start.time_since_epoch().count() == 0) {
+      window_start = now;
+      return;
+    }
+    const double wall_ms = std::chrono::duration<double, std::milli>(now - window_start).count();
+    if (wall_ms < 10000.0) return;
+    const double n = frames ? double(frames) : 1.0;
+    REXAPU_INFO("[audio] producer 10 s: {} frames made ({:.1f} a second, 187.5 needed); callback mean {:.2f} ms, "
+                "worst {:.2f} ms (5.33 ms of audio per frame); waiting for the device mean {:.2f} ms, worst {:.2f} ms; "
+                "busy {:.1f} percent of wall time",
+                frames, frames * 1000.0 / wall_ms, busy_ns / 1e6 / n, worst_busy_ns / 1e6, wait_ns / 1e6 / n,
+                worst_wait_ns / 1e6, 100.0 * (busy_ns / 1e6) / wall_ms);
+    *this = ProducerStats{};
+    window_start = now;
+  }
+};
+ProducerStats g_producer;
+}  // namespace
+
 void AudioSystem::WorkerThreadMain() {
 #if REX_PLATFORM_ANDROID
   // S4ep1-nx: THREAD_PRIORITY_AUDIO for this thread (see audio_android_nice). Whether the device grants nice -16 to an
@@ -156,8 +192,15 @@ void AudioSystem::WorkerThreadMain() {
     // These handles signify the number of submitted samples. Once we reach
     // 64 samples, we wait until our audio backend releases a semaphore
     // (signaling a sample has finished playing)
+    const auto wait_start = std::chrono::steady_clock::now();
     auto result = rex::thread::WaitAny(wait_handles_, rex::countof(wait_handles_), true,
                                        std::chrono::milliseconds(500));
+    if (REXCVAR_GET(audio_android_producer_stats) && result.first == rex::thread::WaitResult::kSuccess) {
+      const auto waited = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                       std::chrono::steady_clock::now() - wait_start).count());
+      g_producer.wait_ns += waited;
+      g_producer.worst_wait_ns = std::max(g_producer.worst_wait_ns, waited);
+    }
     if (result.first == rex::thread::WaitResult::kFailed) {
       REXAPU_WARN("AudioWorker: WaitAny failed");
       continue;
@@ -203,8 +246,17 @@ void AudioSystem::WorkerThreadMain() {
         }
         SCOPE_profile_cpu_i("apu", "rex::audio::AudioSystem->client_callback");
         uint64_t args[] = {client_callback_arg};
+        const auto call_start = std::chrono::steady_clock::now();
         function_dispatcher_->Execute(worker_thread_->thread_state(), client_callback, args,
                                       rex::countof(args));
+        if (REXCVAR_GET(audio_android_producer_stats)) {
+          const auto busy = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                         std::chrono::steady_clock::now() - call_start).count());
+          g_producer.frames++;
+          g_producer.busy_ns += busy;
+          g_producer.worst_busy_ns = std::max(g_producer.worst_busy_ns, busy);
+          g_producer.Report(std::chrono::steady_clock::now());
+        }
         dispatching_client_.store(-1, std::memory_order_release);
         if (diag_pump_count < 10) {
           REXAPU_DEBUG("AudioWorker: callback returned for client {}", index);

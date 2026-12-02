@@ -1,4 +1,4 @@
-// S4ep1-nx, Android: the FPS counter and the thermal link to the dynamic resolution.
+// S4ep1-nx, Android: the FPS counter, and the phone's thermal status in the log.
 //
 // The count comes from rex::graphics::GuestSwapCount(), which the command processor bumps on every swap the game
 // makes. The figure is refreshed every half second, so it reads steadily.
@@ -6,9 +6,8 @@
 // On PC and Switch the counter is RenutApp's (renut_engine/Fps.h). Android does not build profiler.cpp, which defined
 // banjo_show_fps there, so the cvar is defined here: the port menu reads and writes it like on the other platforms.
 //
-// Thermal: the phone's thermal status (ADPF) is read once a second. Above "none", the dynamic resolution's GPU budget
-// is scaled down, so the game steps its resolution down sooner and the phone heats up less. The scale is only set by
-// this Android code (the renderer's default is 1), and s4_thermal_budget turns it off.
+// Thermal: the phone's thermal status (ADPF) is written to the log every 5 s, next to the game's frame rate, so a slow
+// stretch can be matched with a hot one. It does not change any setting (the Android build has no Renut renderer).
 #include "android/s4_fps_android.h"
 
 #include <chrono>
@@ -28,15 +27,10 @@
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
 
-#include "renut_engine/gpu/render/graphics_options.h"
 
 REXCVAR_DEFINE_BOOL(banjo_show_fps, false, "Nuts&Bolts/Profiler",
                     "Show the guest's frames per second in the top-left corner (the port menu's FPS counter). Read at "
                     "start.");
-
-REXCVAR_DEFINE_BOOL(s4_thermal_budget, true, "Nuts&Bolts/Graphics",
-                    "Android: lower the dynamic resolution's GPU budget when the phone heats up (thermal status, checked "
-                    "once a second). Read at start.");
 
 namespace s4::fps {
 namespace {
@@ -72,48 +66,9 @@ void LogThermal() {
               std::isnan(headroom) ? std::string("n/a") : fmt::format("{:.2f}", headroom));
 }
 
-// The factor on the dynamic resolution's GPU budget for each status: 1 keeps it as set, lower steps the resolution
-// down sooner.
-float ThermalBudgetScale(int status) {
-  switch (status) {
-    case 1:
-      return 0.95f;
-    case 2:
-      return 0.90f;
-    case 3:
-      return 0.80f;
-    case 4:
-      return 0.70f;
-    case 5:
-      return 0.50f;
-    case 6:
-      return 0.25f;
-    default:
-      return 1.0f;  // none, or a status this code does not know
-  }
-}
-
-void UpdateThermalBudget() {
-  if (!REXCVAR_GET(s4_thermal_budget)) {
-    renut::gpu::SetThermalBudgetScale(1.0);
-    return;
-  }
-  AThermalManager* manager = ThermalManager();
-  if (!manager) return;  // no thermal service: the budget stays as set
-  renut::gpu::SetThermalBudgetScale(ThermalBudgetScale(AThermal_getCurrentThermalStatus(manager)));
-}
 #else
 void LogThermal() {}
-void UpdateThermalBudget() {}
 #endif
-
-// Thermal work once a second; the log line (LogThermal) comes from LogGuestRate every 5 s.
-void ServiceThermal(Clock::time_point now) {
-  static Clock::time_point last{};
-  if (now - last < std::chrono::seconds(1)) return;
-  last = now;
-  UpdateThermalBudget();
-}
 
 // The game's own rate, in the log every 5 s whether the counter is shown or not. The presenter's count includes UI
 // repaints (dialogs repaint while active), so it is not the game's frame rate.
@@ -142,7 +97,6 @@ class FpsDialog final : public rex::ui::ImGuiDialog {
   // Dialogs retain themselves; this one lives as long as the app.
   void OnDraw(ImGuiIO& io) override {
     const auto now = Clock::now();
-    ServiceThermal(now);
     LogGuestRate();
     if (!g_shown) {
       g_have_sample = false;

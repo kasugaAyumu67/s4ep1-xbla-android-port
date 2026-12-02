@@ -2,6 +2,7 @@
 // pacer fix in the Present hook (s4::g_pacer_entries, gpu/d3d/hooks/draw.cpp) and for one log line every 10 s of real
 // time: 600 pacer steps in 10 s is full speed. Trimmed for 0.5.0 from the slow-motion investigation's counters (the
 // main loop, deadline waits, D3D interrupts and swap-done callbacks; docs/progress-log.md, 2026-11-15).
+#include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/platform.h>
 #include <rex/logging.h>
@@ -12,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <thread>
 
 #if REX_PLATFORM_ANDROID
 #include <sys/types.h>
@@ -30,6 +32,42 @@ int64_t NowNs() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
       .count();
 }
+
+#if REX_PLATFORM_ANDROID
+// S4ep1-nx (Android): the frame cap. The game's frame thread steps on the Present's event and again on its 16.667 ms
+// deadline, whichever comes first. The Present hook that holds back the second step (s4_pacer_fix, draw.cpp) is
+// Renut's and is not built for Android, so a late frame gets two steps close together: the [s4 speed] line measured
+// 770-800 steps in 10 s at a steady 60 swaps a second (600 is full speed), so the game's logic ran about 1.3x.
+// This holds each step to at least one 60 Hz period after the previous one. It only delays a step that would come
+// early; a frame longer than 16.67 ms is not changed.
+REXCVAR_DEFINE_BOOL(s4_pacer_cap, true, "S4ep1-nx",
+                    "Android: the frame thread takes no two steps less than one 60 Hz period apart, so the game "
+                    "runs at 60 steps a second (it ran about 1.3x without this). Off: the game's own timing.");
+
+constexpr int64_t kFramePeriodNs = 16666667;  // 60 Hz
+int64_t g_cap_last_enter_ns = 0;              // frame thread only, like the frame stats below
+uint32_t g_cap_held = 0;                      // steps that were delayed, per 10 s window
+int64_t g_cap_waited_ns = 0;                  // time spent delaying them, per 10 s window
+int64_t g_cap_step_wait_ns = 0;               // the wait of the step being entered now (0 if none)
+
+// Returns the time of this step: the entry time, or the time after the wait if the step was too early.
+int64_t CapFrameStep(int64_t enter_ns) {
+  g_cap_step_wait_ns = 0;
+  if (g_cap_last_enter_ns != 0) {
+    const int64_t earliest = g_cap_last_enter_ns + kFramePeriodNs;
+    if (enter_ns < earliest) {
+      std::this_thread::sleep_until(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(earliest)));
+      const int64_t after_ns = NowNs();
+      g_cap_held++;
+      g_cap_step_wait_ns = after_ns - enter_ns;
+      g_cap_waited_ns += g_cap_step_wait_ns;
+      enter_ns = after_ns;
+    }
+  }
+  g_cap_last_enter_ns = enter_ns;
+  return enter_ns;
+}
+#endif
 
 #if REX_PLATFORM_ANDROID && __ANDROID_API__ >= 33
 // Performance Hint API (Android 13+). The frame thread (the one that enters the pacer) gets a session with its own
@@ -83,23 +121,33 @@ void MaybeReport() {
               "Presents with no frame-thread object {}",
               g_pacer.exchange(0), s4::g_present_wakes.exchange(0), s4::g_present_skips.exchange(0),
               s4::g_present_no_obj.exchange(0));
+#if REX_PLATFORM_ANDROID
+  REXLOG_INFO("[s4 cap] 10 s: frame cap {} (60 Hz); steps held back {}, waited {:.1f} ms in total",
+              REXCVAR_GET(s4_pacer_cap) ? "on" : "off", g_cap_held, double(g_cap_waited_ns) / 1e6);
+  g_cap_held = 0;
+  g_cap_waited_ns = 0;
+#endif
 }
 // Frame split for the frame thread, every 5 s: the time between two pacer entries (the frame interval), the time
-// spent inside the pacer (its own waits), and the rest (the guest's CPU work). Log only, no behavior change.
+// spent inside the pacer (its own waits), and the rest (the guest's CPU work). The Android frame cap's wait is
+// subtracted too, so the guest work line stays the guest's own time. Log only; the cap is the only behavior here.
 struct FrameStats {
   uint32_t frames = 0;
   int64_t interval_sum = 0, interval_max = 0;
   int64_t pacer_sum = 0, pacer_max = 0;
   int64_t work_sum = 0, work_max = 0;
+  uint32_t over_33ms = 0;  // frames whose interval passed 33.3 ms (two 60 Hz periods): a visible hitch
 };
 FrameStats g_frame_stats;
 int64_t g_frame_report_due_ns = 0;
 int64_t g_frame_prev_entry_ns = 0;
 
-void AddFrameSample(int64_t interval_ns, int64_t pacer_ns) {
+void AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
   FrameStats& st = g_frame_stats;
   st.frames++;
-  const int64_t work_ns = interval_ns > pacer_ns ? interval_ns - pacer_ns : 0;
+  if (interval_ns > 33333333) st.over_33ms++;
+  const int64_t own_ns = pacer_ns + cap_ns;
+  const int64_t work_ns = interval_ns > own_ns ? interval_ns - own_ns : 0;
   st.interval_sum += interval_ns;
   st.interval_max = std::max(st.interval_max, interval_ns);
   st.pacer_sum += pacer_ns;
@@ -118,9 +166,9 @@ void AddFrameSample(int64_t interval_ns, int64_t pacer_ns) {
   auto ms = [](int64_t ns) { return double(ns) / 1e6; };
   const double n = double(st.frames);
   REXLOG_INFO("[s4 frame] 5 s: {} frames; interval mean {:.2f} worst {:.2f} ms; pacer wait mean {:.2f} worst {:.2f} ms; "
-              "guest work mean {:.2f} worst {:.2f} ms",
+              "guest work mean {:.2f} worst {:.2f} ms; over 33 ms {}",
               st.frames, ms(st.interval_sum) / n, ms(st.interval_max), ms(st.pacer_sum) / n, ms(st.pacer_max),
-              ms(st.work_sum) / n, ms(st.work_max));
+              ms(st.work_sum) / n, ms(st.work_max), st.over_33ms);
   st = FrameStats{};
 }
 
@@ -133,9 +181,16 @@ REX_HOOK_RAW(sub_82488958) {
 #if REX_PLATFORM_ANDROID && __ANDROID_API__ >= 33
   ReportPerformanceHint();
 #endif
-  const int64_t enter_ns = NowNs();
+  int64_t enter_ns = NowNs();
+  int64_t cap_ns = 0;
+#if REX_PLATFORM_ANDROID
+  if (REXCVAR_GET(s4_pacer_cap)) {
+    enter_ns = CapFrameStep(enter_ns);
+    cap_ns = g_cap_step_wait_ns;
+  }
+#endif
   __imp__sub_82488958(ctx, base);
   const int64_t leave_ns = NowNs();
-  if (g_frame_prev_entry_ns != 0) AddFrameSample(enter_ns - g_frame_prev_entry_ns, leave_ns - enter_ns);
+  if (g_frame_prev_entry_ns != 0) AddFrameSample(enter_ns - g_frame_prev_entry_ns, leave_ns - enter_ns, cap_ns);
   g_frame_prev_entry_ns = enter_ns;
 }

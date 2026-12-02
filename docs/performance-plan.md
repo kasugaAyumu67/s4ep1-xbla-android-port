@@ -65,6 +65,14 @@ they are not a first step.
 
 ## Status
 
+### Phase 3 (first step): frame cap on Android, changed, NOT yet run on a device
+
+- app/src/s4/s4_speed_diag.cpp: the pacer hook holds each frame step to at least one 60 Hz period after the previous
+  one (cvar s4_pacer_cap, default on). It is the Android port of the NX pacer fix's effect (the NX fix holds back a
+  Present; the Android build has no Present hook, so the cap works at the pacer). The [s4 cap] and "over 33 ms" lines
+  show its effect. See progress-log.md, 2026-12-02, for the evidence and the test.
+- Still open in phase 3: the stored-pipeline skip (vertex_shader_not_found) and the shipped shader cache step.
+
 ### Phase 1 (measure): changed, NOT yet built or run on a device
 
 - app/CMakeLists-android.cmake: adds src/s4/s4_speed_diag.cpp, so the frame pacer step count is logged every 10 s

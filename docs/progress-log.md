@@ -2,6 +2,53 @@
 
 Newest first.
 
+## 2026-12-02: Android frame cap (phase 3, first step); the game ran about 1.3x in logic
+
+Evidence (the Poco X8 Pro Max session of 10:21 to 10:33, phase 1 build, sonic4.log):
+- [s4 speed], every 10 s: pacer steps 754 to 835 (600 = full speed), mostly 760 to 800.
+- [fps], the same windows: guest swaps 59.5 to 60.1 a second. [s4 frame]: 383 frames in 5 s, interval mean 12 to 14 ms.
+- [presenter]: 600 paints every 5 s, about 295 to 299 of them new (the game's images: about 60 a second, the same as
+  the swaps). The other half are repeats of the last image (the paints run at about 120 a second, the game makes
+  about 60 frames). So the picture rate matches the swaps; the extra steps are in the game's logic, not in the images.
+- The Present counters ([s4 speed] woke / held back) are 0 here, as the CMake comment says: the Present hook is
+  Renut's and is not built for Android. So the pacer fix (s4_pacer_fix) is not active on Android.
+- 51 "vertex_shader_not_found" errors at 10:24:18.146, the start of the session: stored pipelines whose vertex shader
+  is not loaded yet are skipped (pipeline_cache.cpp, the stored-description loop), so they are compiled later during
+  play. Not changed here; see the plan below.
+- config/default: app/src/android/s4_app_android.cpp sets frame_cap = "60", but the frame_cap cvar is defined in
+  rr6_keys.cpp, which the Android build does not compile. Nothing on Android reads it.
+
+Hypothesis (not yet tested on the device): with no Present hook, a late frame gives the game a deadline step and a
+Present step close together, so the frame thread steps about 77 times a second at 60 swaps a second.
+
+Change: app/src/s4/s4_speed_diag.cpp (Android only): the pacer hook waits, if needed, so that no two frame steps are
+less than one 60 Hz period apart (cvar s4_pacer_cap, default on; set s4_pacer_cap = false in sonic4.toml to turn it
+off). A step that comes early is delayed; a frame longer than 16.67 ms is not changed. The frame cap's waits are
+subtracted from the guest work figure, so "guest work" stays the guest's own time. Log additions: a [s4 cap] line
+every 10 s (steps held back, time waited) and "over 33 ms N" on each [s4 frame] line.
+
+Checked on the host, not on a device: the real s4_speed_diag.cpp compiles against stub rex headers, and a harness
+(not in the repo) gives 60.0 steps a second with the cap on and no guest work (smallest gap 16.74 ms), 60.0 with 3 ms
+of guest work, and 40.0 with 25 ms frames either way (the cap does not slow a late game). The NDK build and a device
+run have not been done.
+
+What to check in the next Android log (the test, and the result that would confirm it):
+- [s4 speed]: steps should fall from about 780 to about 600 in 10 s with the cap on. If they do not, the hypothesis
+  is wrong and the extra steps have another source.
+- [s4 cap]: held back should be a large share of the steps, and waited a few tens of ms per 10 s.
+- [s4 frame]: interval mean should sit near 16.7 ms; over 33 ms should be 0 or very low. Compare with s4_pacer_cap = false
+  on the same scene, 60 s each, one numbered log per run.
+- Picture and audio: no stutter from the added waits, no speed change in the menus or the cutscenes.
+
+Not done in this step (see performance-plan.md, phase 3):
+- The stored-pipeline skip (vertex_shader_not_found): load the shaders that the stored pipelines need before creating
+  them at start-up, or defer the skipped ones to the first use with a placeholder. Needs a device test of the
+  first-minute stutter.
+- The Performance Hint report: it reports the whole frame interval (about 13 ms of it is the pacer's own wait) as work.
+  Reporting the guest work alone is the Android guidance, but it would let the clocks drop, so it needs its own A/B test.
+- The frame_cap key in the default config: either define the cvar on Android or remove the key. Left as it is so this
+  change stays small.
+
 ## 2026-11-30 (night): APK ships an x86_64 librexruntime.so (logcat 6, dlopen failed)
 
 - Logcat 6: the app starts, then the SDL error dialog: "dlopen failed: .../lib/arm64/librexruntime.so is for EM_X86_64

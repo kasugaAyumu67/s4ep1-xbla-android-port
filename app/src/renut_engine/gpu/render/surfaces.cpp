@@ -637,7 +637,7 @@ void NoteGpuFrameForDynamicResolution(double gpu_ms) {
   const int step = std::clamp(g_dynamic_step.load(), 0, count - 1);
   const int32_t *heights = g_dynamic_steps[mode];
   const double current = double(heights[step]);
-  double budget = DynamicGpuMs();
+  double budget = DynamicGpuBudget();
   // sasrt-nx (2026-11-09, sasrt_dynamic_cpu_aware; port 52): the CPU side's time a frame, when longer, as the budget.
   static const bool cpu_aware = REXCVAR_GET(sasrt_dynamic_cpu_aware);
   if (cpu_aware) {

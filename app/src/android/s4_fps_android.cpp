@@ -1,34 +1,42 @@
-// S4ep1-nx, Android: the FPS counter.
+// S4ep1-nx, Android: the FPS counter and the thermal link to the dynamic resolution.
 //
 // The count comes from rex::graphics::GuestSwapCount(), which the command processor bumps on every swap the game
 // makes. The figure is refreshed every half second, so it reads steadily.
 //
 // On PC and Switch the counter is RenutApp's (renut_engine/Fps.h). Android does not build profiler.cpp, which defined
 // banjo_show_fps there, so the cvar is defined here: the port menu reads and writes it like on the other platforms.
+//
+// Thermal: the phone's thermal status (ADPF) is read once a second. Above "none", the dynamic resolution's GPU budget
+// is scaled down, so the game steps its resolution down sooner and the phone heats up less. The scale is only set by
+// this Android code (the renderer's default is 1), and s4_thermal_budget turns it off.
 #include "android/s4_fps_android.h"
 
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
+#include <string>
 
 #include <android/api-level.h>
 #include <android/thermal.h>
-
-#include <string>
 
 #include <fmt/format.h>
 #include <imgui.h>
 
 #include <rex/cvar.h>
 #include <rex/graphics/command_processor.h>
-#include <rex/ui/imgui_dialog.h>
 #include <rex/logging.h>
+#include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
+
+#include "renut_engine/gpu/render/graphics_options.h"
 
 REXCVAR_DEFINE_BOOL(banjo_show_fps, false, "Nuts&Bolts/Profiler",
                     "Show the guest's frames per second in the top-left corner (the port menu's FPS counter). Read at "
                     "start.");
+
+REXCVAR_DEFINE_BOOL(s4_thermal_budget, true, "Nuts&Bolts/Graphics",
+                    "Android: lower the dynamic resolution's GPU budget when the phone heats up (thermal status, checked "
+                    "once a second). Read at start.");
 
 namespace s4::fps {
 namespace {
@@ -48,44 +56,67 @@ AThermalManager* ThermalManager() {
   return manager;
 }
 
-// S4ep1-nx: the phone's heat next to the game's frame rate, so a slow stretch can be matched with a hot one.
-// Status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown. Headroom: 1.0 is the
-// throttling line; NaN when the phone does not report it (it needs API 31).
+// Status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown.
+const char* const kThermalNames[] = {"none", "light", "moderate", "severe", "critical", "emergency", "shutdown"};
 
-// S4ep1-nx: dynamic resolution adjustment based on thermal status.
-// When the phone is hot, reduce the dynamic resolution sensitivity so the GPU doesn't
-// have to work as hard, preventing thermal throttling.
-int ThermalAdjustmentFactor() {
+// Headroom: 1.0 is the throttling line; NaN when the phone does not report it (it needs API 31).
+void LogThermal() {
   AThermalManager* manager = ThermalManager();
-  if (!manager) return 1;  // Normal operation if no thermal manager
-
-  static const char* const kStatus[] = {"none", "light", "moderate", "severe", "critical", "emergency", "shutdown"};
+  if (!manager) return;
   const int status = AThermal_getCurrentThermalStatus(manager);
+  float headroom = NAN;
+#if __ANDROID_API__ >= 31
+  headroom = AThermal_getThermalHeadroom(manager, 10);
+#endif
+  REXLOG_INFO("[thermal] status {}, headroom {}", (status >= 0 && status <= 6) ? kThermalNames[status] : "?",
+              std::isnan(headroom) ? std::string("n/a") : fmt::format("{:.2f}", headroom));
+}
 
-  // Return a factor that adjusts the dynamic resolution GPU threshold
-  // Higher factor = less sensitive = higher effective GPU ms budget
+// The factor on the dynamic resolution's GPU budget for each status: 1 keeps it as set, lower steps the resolution
+// down sooner.
+float ThermalBudgetScale(int status) {
   switch (status) {
-    case 0:  // none
-      return 1;  // No adjustment
-    case 1:  // light
-      return 0.95f;  // Slightly more aggressive
-    case 2:  // moderate
-      return 0.90f;  // Moderately more aggressive
-    case 3:  // severe
-      return 0.80f;  // Significantly less GPU load
-    case 4:  // critical
-      return 0.70f;  // Very conservative - prioritize stability
-    case 5:  // emergency
-      return 0.50f;  // Maximum preservation - minimal GPU work
-    case 6:  // shutdown
-      return 0.25f;  // Extreme - just try to keep running
+    case 1:
+      return 0.95f;
+    case 2:
+      return 0.90f;
+    case 3:
+      return 0.80f;
+    case 4:
+      return 0.70f;
+    case 5:
+      return 0.50f;
+    case 6:
+      return 0.25f;
     default:
-      return 1;
+      return 1.0f;  // none, or a status this code does not know
   }
 }
 
-// S4ep1-nx: the game's own rate, in the log every 5 s whether the counter is shown or not. The presenter's count
-// includes UI repaints (dialogs repaint while active), so it is not the game's frame rate.
+void UpdateThermalBudget() {
+  if (!REXCVAR_GET(s4_thermal_budget)) {
+    renut::gpu::SetThermalBudgetScale(1.0);
+    return;
+  }
+  AThermalManager* manager = ThermalManager();
+  if (!manager) return;  // no thermal service: the budget stays as set
+  renut::gpu::SetThermalBudgetScale(ThermalBudgetScale(AThermal_getCurrentThermalStatus(manager)));
+}
+#else
+void LogThermal() {}
+void UpdateThermalBudget() {}
+#endif
+
+// Thermal work once a second; the log line (LogThermal) comes from LogGuestRate every 5 s.
+void ServiceThermal(Clock::time_point now) {
+  static Clock::time_point last{};
+  if (now - last < std::chrono::seconds(1)) return;
+  last = now;
+  UpdateThermalBudget();
+}
+
+// The game's own rate, in the log every 5 s whether the counter is shown or not. The presenter's count includes UI
+// repaints (dialogs repaint while active), so it is not the game's frame rate.
 void LogGuestRate() {
   static auto last_time = Clock::now();
   static uint64_t last_count = rex::graphics::GuestSwapCount();
@@ -98,9 +129,7 @@ void LogGuestRate() {
   // S4ep1-nx (Android phase 1): memexport draws skipped on this device (vertexPipelineStoresAndAtomics missing),
   // so a missing-geometry problem shows up here as a rising count instead of a single line at the first skip.
   REXLOG_INFO("[fps] memexport draws skipped: {} total", rex::graphics::MemexportSkipCount());
-#if __ANDROID_API__ >= 30
   LogThermal();
-#endif
   last_count = count;
   last_time = now;
 }
@@ -112,12 +141,13 @@ class FpsDialog final : public rex::ui::ImGuiDialog {
  protected:
   // Dialogs retain themselves; this one lives as long as the app.
   void OnDraw(ImGuiIO& io) override {
+    const auto now = Clock::now();
+    ServiceThermal(now);
     LogGuestRate();
     if (!g_shown) {
       g_have_sample = false;
       return;
     }
-    const auto now = Clock::now();
     const uint64_t count = rex::graphics::GuestSwapCount();
     if (!g_have_sample) {
       g_have_sample = true;

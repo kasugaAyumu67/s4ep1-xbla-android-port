@@ -51,6 +51,11 @@ uint32_t AnisotropyCap();
 bool DynamicResolutionOn();
 int32_t DynamicHeight(bool docked, bool high);  // the range's ends, as set (not rounded)
 double DynamicGpuMs();  // banjo-nx (2026-10-28): a decimal key (34.5)
+// Android (S4ep1-nx): the thermal scale of the dynamic resolution's GPU budget, 1 = as set. Set from the UI thread
+// once a second; other platforms never set it, so it stays 1. DynamicGpuBudget() is DynamicGpuMs() times the scale,
+// never below 10 ms.
+void SetThermalBudgetScale(double scale);
+double DynamicGpuBudget();
 double DynamicUpSeconds();  // banjo-nx (2026-10-28): banjo_renut_dynamic_up_s (1 s)
 int32_t DynamicTestSeconds();
 int32_t DynamicSteps();  // banjo-nx (2026-10-28, night_gpu5): banjo_renut_dynamic_steps, the heights between the ends

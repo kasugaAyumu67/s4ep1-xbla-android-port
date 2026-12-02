@@ -3,6 +3,7 @@
  */
 #include "renut_engine/gpu/render/graphics_options.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <string>
 
@@ -216,6 +217,15 @@ double DynamicGpuMs() {
   static const double set = double(REXCVAR_GET(banjo_renut_dynamic_gpu_ms));
   static const double v = set < 10.0 ? 10.0 : set > 200.0 ? 200.0 : set;
   return v;
+}
+std::atomic<double> g_thermal_budget_scale{1.0};  // S4ep1-nx: see graphics_options.h
+
+void SetThermalBudgetScale(double scale) {
+  g_thermal_budget_scale.store(scale < 0.1 ? 0.1 : scale > 1.0 ? 1.0 : scale, std::memory_order_relaxed);
+}
+double DynamicGpuBudget() {
+  const double budget = DynamicGpuMs() * g_thermal_budget_scale.load(std::memory_order_relaxed);
+  return budget < 10.0 ? 10.0 : budget;
 }
 int32_t DynamicTestSeconds() {
   static const int32_t v = int32_t(REXCVAR_GET(banjo_renut_dynamic_test_s));

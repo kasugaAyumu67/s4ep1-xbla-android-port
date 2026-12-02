@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <thread>
 #include <vector>
@@ -29,6 +30,9 @@
 #include <rex/platform.h>
 #include <rex/perf/counter.h>
 #include <SDL3/SDL.h>
+#if REX_PLATFORM_ANDROID
+#include <SDL3/SDL_system.h>
+#endif
 
 REXCVAR_DEFINE_BOOL(audio_mute, false, "Audio", "Mute audio output");
 REXCVAR_DEFINE_INT32(audio_sdl_burst_frames, 0, "Audio",
@@ -46,7 +50,8 @@ REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",
                     "Switch driver) and SDL stops releasing the semaphore on consumption");
 REXCVAR_DEFINE_INT32(audio_dump_output_s, 0, "Audio",
                      "Diagnostic: seconds of what the SDL driver delivers to the device (including the "
-                     "silences from missing frames) that are saved to audio_output.wav; 0 = none");
+                     "silences from missing frames) that are saved to audio_output.wav (Android: in the app's "
+                     "external storage folder); 0 = none");
 REXCVAR_DEFINE_INT32(audio_dump_output_from_s, 0, "Audio",
                      "Diagnostic: seconds of SDL output skipped before the dump");
 
@@ -65,6 +70,19 @@ uint64_t frames_with_data = 0;
 uint64_t frames_of_silence = 0;
 std::chrono::steady_clock::time_point last_report_output{};
 
+// Where the dump goes. On Android the executable folder is /system/bin (read-only), so the dump would never be
+// written; there it goes to the app's external storage (the same folder as the log), or the internal storage.
+std::filesystem::path DumpFolder() {
+#if REX_PLATFORM_ANDROID
+  const char* external = SDL_GetAndroidExternalStoragePath();
+  if (external && *external) return std::filesystem::path(external);
+  if (const char* internal = SDL_GetAndroidInternalStoragePath()) return std::filesystem::path(internal);
+  return std::filesystem::path("/data/local/tmp/sonic4");
+#else
+  return rex::filesystem::GetExecutableFolder();
+#endif
+}
+
 void RecordOutput(const float* data, int bytes, uint32_t channels) {
   const int32_t seconds = REXCVAR_GET(audio_dump_output_s);
   if (seconds <= 0 || dump_output.written || !channels || bytes <= 0) {
@@ -81,7 +99,7 @@ void RecordOutput(const float* data, int bytes, uint32_t channels) {
     return;
   }
   dump_output.written = true;
-  const auto path = rex::filesystem::GetExecutableFolder() / "audio_output.wav";
+  const auto path = DumpFolder() / "audio_output.wav";
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   if (file) {
     const uint32_t bytes_data = uint32_t(dump_output.samples.size() * sizeof(float));

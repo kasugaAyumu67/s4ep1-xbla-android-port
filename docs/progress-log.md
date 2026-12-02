@@ -2,6 +2,24 @@
 
 Newest first.
 
+## 2026-12-02 (night): audio dump on Android goes to a writable folder
+
+- Recording of the user (Screenrecorder-2026-12-02-16-44-05-538.mp4, cap-on build, FPS overlay 49.8): the device audio
+  has 2 to 4 ms dips that repeat about every 80 ms (12.5 Hz and harmonics), about 13 % of the time. They do not line up
+  with the recorder's video frames (41.3 ms). The driver log for the same period shows no missing blocks, so the cause
+  is not located yet.
+- Problem found: audio_dump_output_s writes audio_output.wav to the executable folder. On Android that is /system/bin
+  (read-only), so the dump never worked there.
+- Change (Android only, sdk/src/audio/sdl/sdl_audio_driver.cpp): DumpFolder() returns the app's external storage folder
+  (SDL_GetAndroidExternalStoragePath), or the internal one. Desktop is unchanged (GetExecutableFolder).
+- Checked on the host: the file compiles on the desktop branch, and the Android branch compiles with the macro forced on
+  and SDL_PLATFORM_ANDROID defined. Not built with the NDK, not run on a device.
+
+Test (after a CI build): in sonic4.toml set audio_dump_output_s = 10 and audio_dump_output_from_s = the second where the
+dips show up. The file is written once, to the app's external folder (normally
+/storage/emulated/0/Android/data/com.s4ep1.nx/files/audio_output.wav). Compare its dips with the screen recording over
+the same seconds: dips in the dump mean the cause is in our output path; dips only in the recording mean Android's mix.
+
 ## 2026-12-02 (evening): the frame cap test; cap off by default, audio path test added
 
 Evidence (Poco X8 Pro Max, two sessions of 14:23 to 15:06 and 15:31 to 15:55, sonic4.log, cap on):

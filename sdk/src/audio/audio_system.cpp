@@ -24,10 +24,29 @@
 #include <rex/system/thread_state.h>
 #include <rex/thread.h>
 #include <rex/cvar.h>
+#include <rex/platform.h>
+#include <rex/logging.h>
+#if REX_PLATFORM_ANDROID
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <cerrno>
+#endif
 
 REXCVAR_DEFINE_INT32(
     audio_maxqframes, 8, "Audio",
     "Max buffered audio frames (range 4-64). Lower reduces latency but may cause stuttering.");
+// S4ep1-nx (Android): the game's audio frames are made only when the device takes one, so the queue starts empty and
+// the device gets a gap whenever the worker wakes late. Frames made ahead at start (the semaphore's first count), up to
+// audio_maxqframes. Default 3 on Android (about 16 ms), 0 elsewhere (no change).
+REXCVAR_DEFINE_INT32(audio_android_prefill, REX_PLATFORM_ANDROID ? 3 : 0, "Audio",
+                     "Android: audio frames the worker makes ahead when playback starts (0 = none, as before). "
+                     "Each frame is 5.33 ms; the queue depth also limits it (audio_maxqframes).");
+// S4ep1-nx (Android): the Audio Worker at THREAD_PRIORITY_AUDIO (nice -16, setpriority). SCHED_FIFO (the PC path,
+// set_priority(15)) is refused to an Android app, so on Android it was never applied. Off = as before.
+REXCVAR_DEFINE_BOOL(audio_android_nice, REX_PLATFORM_ANDROID ? true : false, "Audio",
+                    "Android: the Audio Worker thread at nice -16 (Process.THREAD_PRIORITY_AUDIO), so the game's other "
+                    "threads do not delay its frames.");
 REXCVAR_DEFINE_BOOL(audio_diag_critical_priority, false, "Audio",
                     "Diagnostic (PC only): Audio Worker and XMA Decoder at time-critical priority, "
                     "as on the Switch, where they run above the game threads and do not yield the "
@@ -67,7 +86,9 @@ AudioSystem::AudioSystem(runtime::FunctionDispatcher* function_dispatcher)
       std::max(static_cast<uint32_t>(REXCVAR_GET(audio_maxqframes)), static_cast<uint32_t>(4)));
 
   for (size_t i = 0; i < kMaximumClientCount; ++i) {
-    client_semaphores_[i] = rex::thread::Semaphore::Create(0, queued_frames_);
+    // S4ep1-nx: the first count is the frames made ahead at start (audio_android_prefill, Android only by default).
+    const uint32_t prefill = std::min(queued_frames_, static_cast<uint32_t>(std::max(REXCVAR_GET(audio_android_prefill), 0)));
+    client_semaphores_[i] = rex::thread::Semaphore::Create(prefill, queued_frames_);
     assert_not_null(client_semaphores_[i]);
     wait_handles_[i] = client_semaphores_[i].get();
   }
@@ -114,6 +135,18 @@ X_STATUS AudioSystem::Setup(system::KernelState* kernel_state) {
 }
 
 void AudioSystem::WorkerThreadMain() {
+#if REX_PLATFORM_ANDROID
+  // S4ep1-nx: THREAD_PRIORITY_AUDIO for this thread (see audio_android_nice). Whether the device grants nice -16 to an
+  // app is not known beforehand: the [audio] line says which (accepted, or refused with errno).
+  if (REXCVAR_GET(audio_android_nice)) {
+    const pid_t tid = gettid();
+    if (setpriority(PRIO_PROCESS, static_cast<id_t>(tid), -16) == 0) {
+      REXAPU_INFO("[audio] worker thread tid {} at nice -16 (THREAD_PRIORITY_AUDIO)", tid);
+    } else {
+      REXAPU_WARN("[audio] setpriority(-16) refused for tid {}: errno {}", tid, errno);
+    }
+  }
+#endif
   // Initialize driver and ringbuffer.
   Initialize();
 

@@ -6,6 +6,7 @@
 #include <rex/hook.h>
 #include <rex/platform.h>
 #include <rex/logging.h>
+#include <rex/system/xmemory.h>
 
 #include "s4/s4_pacer.h"
 
@@ -16,11 +17,9 @@
 #include <thread>
 
 #if REX_PLATFORM_ANDROID
+#include <dlfcn.h>
 #include <sys/types.h>
 #include <unistd.h>
-#if __ANDROID_API__ >= 33
-#include <android/performance_hint.h>
-#endif
 #endif
 
 REX_EXTERN(__imp__sub_82488958);
@@ -45,6 +44,17 @@ REXCVAR_DEFINE_BOOL(s4_pacer_cap, false, "S4ep1-nx",
                     "runs at 60 steps a second (it ran about 1.3x without this). Default off: on the 2026-12-02 "
                     "Poco log it held about 97 percent of the steps and the guest swaps fell from about 60 to about "
                     "45 a second. On: the cap as tested.");
+
+// S4ep1-nx (Android): the Performance Hint API is loaded with dlsym, so the game still links for API 28 (minSdk 29).
+REXCVAR_DEFINE_BOOL(s4_perf_hint, true, "S4ep1-nx",
+                    "Android: report the guest's own work per frame (not the frame interval, which holds the pacer's "
+                    "wait) to the Performance Hint API, so the system raises the frame thread's clocks when the work "
+                    "nears 16.67 ms. Android 13 or newer; older systems log that there is no hint.");
+// S4ep1-nx (Android): the Present hold of s4_pacer_fix (Renut's draw.cpp), ported to the game's own Present wrapper
+// (sub_8249E2F8), which both Renut and the Vulkan path run.
+REXCVAR_DEFINE_BOOL(s4_android_pacer_hold, true, "S4ep1-nx",
+                    "Android: a Present that comes after a deadline step does not wake the frame thread again (the "
+                    "Switch's s4_pacer_fix, for the Vulkan path). Off = the game's own rule.");
 
 constexpr int64_t kFramePeriodNs = 16666667;  // 60 Hz
 int64_t g_cap_last_enter_ns = 0;              // frame thread only, like the frame stats below
@@ -71,39 +81,59 @@ int64_t CapFrameStep(int64_t enter_ns) {
 }
 #endif
 
-#if REX_PLATFORM_ANDROID && __ANDROID_API__ >= 33
-// Performance Hint API (Android 13+). The frame thread (the one that enters the pacer) gets a session with its own
-// thread id, and the time between two pacer entries is reported as its work. The interval also holds the pacer's
-// own waits, so the hint can boost more than the CPU work needs; that is the first thing to check in the next test.
-// Target: one 60 Hz frame. Off on older Android and when the device has no hint manager.
+#if REX_PLATFORM_ANDROID
+// Performance Hint API (Android 13+), loaded at run time (see s4_perf_hint). The frame thread (the one that enters the
+// pacer) gets a session with its own thread id. What is reported is the guest's work per frame, the time between two
+// pacer steps minus the pacer's own wait: Android's guidance is to report the actual work of the critical path, and
+// the old report (the whole interval, pacer wait included) would have told the system the frame was nearly idle.
+struct APerformanceHintManager;
+struct APerformanceHintSession;
+using PfnHintGetManager = APerformanceHintManager* (*)();
+using PfnHintCreateSession = APerformanceHintSession* (*)(APerformanceHintManager*, const int32_t*, size_t, int64_t);
+using PfnHintReport = int (*)(APerformanceHintSession*, int64_t);
+PfnHintGetManager g_hint_get_manager = nullptr;
+PfnHintCreateSession g_hint_create_session = nullptr;
+PfnHintReport g_hint_report = nullptr;
 APerformanceHintSession* g_hint_session = nullptr;
 pid_t g_hint_tid = 0;
 bool g_hint_tried = false;
-int64_t g_hint_last_ns = 0;
 
-void ReportPerformanceHint() {
+void CreateHintSession(pid_t tid) {
+  void* lib = dlopen("libandroid.so", RTLD_NOW);
+  if (lib) {
+    g_hint_get_manager = reinterpret_cast<PfnHintGetManager>(dlsym(lib, "APerformanceHint_getManager"));
+    g_hint_create_session = reinterpret_cast<PfnHintCreateSession>(dlsym(lib, "APerformanceHint_createSession"));
+    g_hint_report = reinterpret_cast<PfnHintReport>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
+  }
+  if (!g_hint_get_manager || !g_hint_create_session || !g_hint_report) {
+    REXLOG_INFO("[s4 hint] no Performance Hint API on this system (Android 13 or newer); no hint");
+    return;
+  }
+  APerformanceHintManager* manager = g_hint_get_manager();
+  if (!manager) {
+    REXLOG_INFO("[s4 hint] no performance hint manager on this device; no hint");
+    return;
+  }
+  const int32_t tids[1] = {static_cast<int32_t>(tid)};
+  g_hint_session = g_hint_create_session(manager, tids, 1, 16666667);
+  if (g_hint_session) {
+    g_hint_tid = tid;
+    REXLOG_INFO("[s4 hint] session created for the frame thread {}, target 16.67 ms, reporting the guest's own work",
+                tid);
+  } else {
+    REXLOG_WARN("[s4 hint] APerformanceHint_createSession failed; no hint");
+  }
+}
+
+void ReportPerformanceHint(int64_t work_ns) {
+  if (!REXCVAR_GET(s4_perf_hint)) return;
   const pid_t tid = gettid();
   if (!g_hint_tried) {
     g_hint_tried = true;
-    if (APerformanceHintManager* manager = APerformanceHint_getManager()) {
-      const int32_t tids[] = {tid};
-      g_hint_session = APerformanceHint_createSession(manager, tids, 1, 16666667);
-      if (g_hint_session) {
-        g_hint_tid = tid;
-        REXLOG_INFO("[s4 hint] performance hint session created for the frame thread {}, target 16.67 ms", tid);
-      } else {
-        REXLOG_WARN("[s4 hint] APerformanceHint_createSession failed; no hint");
-      }
-    } else {
-      REXLOG_INFO("[s4 hint] no performance hint manager on this device");
-    }
+    CreateHintSession(tid);
   }
-  if (!g_hint_session || tid != g_hint_tid) return;
-  const int64_t now = NowNs();
-  if (g_hint_last_ns != 0) {
-    APerformanceHint_reportActualWorkDuration(g_hint_session, now - g_hint_last_ns);
-  }
-  g_hint_last_ns = now;
+  if (!g_hint_session || tid != g_hint_tid || work_ns <= 0) return;
+  g_hint_report(g_hint_session, work_ns);
 }
 #endif
 
@@ -130,6 +160,7 @@ void MaybeReport() {
   g_cap_waited_ns = 0;
 #endif
 }
+
 // Frame split for the frame thread, every 5 s: the time between two pacer entries (the frame interval), the time
 // spent inside the pacer (its own waits), and the rest (the guest's CPU work). The Android frame cap's wait is
 // subtracted too, so the guest work line stays the guest's own time. Log only; the cap is the only behavior here.
@@ -142,9 +173,11 @@ struct FrameStats {
 };
 FrameStats g_frame_stats;
 int64_t g_frame_report_due_ns = 0;
-int64_t g_frame_prev_entry_ns = 0;
+int64_t g_frame_prev_entry_ns = 0;  // the previous step's entry, after its cap wait
+int64_t g_frame_prev_pacer_ns = 0;  // the previous step's time inside the pacer
 
-void AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
+// Returns the guest's work for the interval (the time not spent in the pacer or the cap's wait).
+int64_t AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
   FrameStats& st = g_frame_stats;
   st.frames++;
   if (interval_ns > 33333333) st.over_33ms++;
@@ -160,11 +193,11 @@ void AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
   const int64_t now = NowNs();
   if (g_frame_report_due_ns == 0) {
     g_frame_report_due_ns = now + 5000000000LL;
-    return;
+    return work_ns;
   }
-  if (now < g_frame_report_due_ns) return;
+  if (now < g_frame_report_due_ns) return work_ns;
   g_frame_report_due_ns = now + 5000000000LL;
-  if (st.frames == 0) return;
+  if (st.frames == 0) return work_ns;
   auto ms = [](int64_t ns) { return double(ns) / 1e6; };
   const double n = double(st.frames);
   REXLOG_INFO("[s4 frame] 5 s: {} frames; interval mean {:.2f} worst {:.2f} ms; pacer wait mean {:.2f} worst {:.2f} ms; "
@@ -172,6 +205,7 @@ void AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
               st.frames, ms(st.interval_sum) / n, ms(st.interval_max), ms(st.pacer_sum) / n, ms(st.pacer_max),
               ms(st.work_sum) / n, ms(st.work_max), st.over_33ms);
   st = FrameStats{};
+  return work_ns;
 }
 
 }  // namespace
@@ -180,19 +214,67 @@ REX_HOOK_RAW(sub_82488958) {
   g_pacer.fetch_add(1, std::memory_order_relaxed);
   s4::g_pacer_entries.fetch_add(1, std::memory_order_release);
   MaybeReport();
-#if REX_PLATFORM_ANDROID && __ANDROID_API__ >= 33
-  ReportPerformanceHint();
+  const int64_t raw_enter_ns = NowNs();
+  // The interval since the previous step's entry holds that step's pacer wait and this frame's guest work; the cap
+  // waits of this step come after raw_enter_ns, so they are not in it.
+  if (g_frame_prev_entry_ns != 0) {
+    const int64_t work_ns = AddFrameSample(raw_enter_ns - g_frame_prev_entry_ns, g_frame_prev_pacer_ns, 0);
+#if REX_PLATFORM_ANDROID
+    ReportPerformanceHint(work_ns);
+#else
+    (void)work_ns;
 #endif
-  int64_t enter_ns = NowNs();
-  int64_t cap_ns = 0;
+  }
+  int64_t enter_ns = raw_enter_ns;
 #if REX_PLATFORM_ANDROID
   if (REXCVAR_GET(s4_pacer_cap)) {
     enter_ns = CapFrameStep(enter_ns);
-    cap_ns = g_cap_step_wait_ns;
   }
 #endif
   __imp__sub_82488958(ctx, base);
   const int64_t leave_ns = NowNs();
-  if (g_frame_prev_entry_ns != 0) AddFrameSample(enter_ns - g_frame_prev_entry_ns, leave_ns - enter_ns, cap_ns);
   g_frame_prev_entry_ns = enter_ns;
+  g_frame_prev_pacer_ns = leave_ns - enter_ns;
 }
+
+#if REX_PLATFORM_ANDROID
+// S4ep1-nx (Android): s4_pacer_fix for the Vulkan path. The game's Present wrapper (sub_8249E2F8) draws the frame, then
+// wakes the frame thread through the object at 0x82586118 (sub_82223E98 and sub_82488738 set its event and deadline).
+// On a late frame the pacer has already made a deadline step, so the wake would step the frame thread twice close
+// together. Here such a Present runs with the object word cleared, so its tail does not wake the thread; the word is
+// put back afterwards unless the game changed it. Renut's draw.cpp does the same check before the wake.
+REXCVAR_DEFINE_BOOL(s4_android_pacer_hold_log, false, "S4ep1-nx",
+                    "Android diagnostic: log each held Present (the 10 s line counts them anyway).");
+REX_EXTERN(__imp__sub_8249E2F8);
+namespace {
+constexpr uint32_t kFrameObjSlot = 0x82586118;
+uint32_t g_hold_entries_at_last = 0;
+bool g_hold_last_woke = false;
+}  // namespace
+
+REX_HOOK_RAW(sub_8249E2F8) {
+  auto* slot = rex::memory::GuestPtr<rex::be_u32*>(base, kFrameObjSlot);
+  const uint32_t obj = uint32_t(*slot);
+  const uint32_t entries = s4::g_pacer_entries.load(std::memory_order_acquire);
+  const uint32_t since = entries - g_hold_entries_at_last;
+  g_hold_entries_at_last = entries;
+  const bool hold = REXCVAR_GET(s4_android_pacer_hold) && obj != 0 && since > (g_hold_last_woke ? 1u : 0u);
+  g_hold_last_woke = obj != 0 && !hold;
+  if (hold) {
+    s4::g_present_skips.fetch_add(1, std::memory_order_relaxed);
+    if (REXCVAR_GET(s4_android_pacer_hold_log)) {
+      REXLOG_INFO("[s4 hold] Present held back: {} pacer steps since the last one", since);
+    }
+    *slot = rex::be_u32(0);
+    __imp__sub_8249E2F8(ctx, base);
+    if (uint32_t(*slot) == 0) *slot = rex::be_u32(obj);
+    return;
+  }
+  if (obj != 0) {
+    s4::g_present_wakes.fetch_add(1, std::memory_order_relaxed);
+  } else {
+    s4::g_present_no_obj.fetch_add(1, std::memory_order_relaxed);
+  }
+  __imp__sub_8249E2F8(ctx, base);
+}
+#endif

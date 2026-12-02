@@ -124,3 +124,12 @@ must be built with the Android NDK toolchain and run on the device before the nu
   step: copy the shipped_shaders folder from the game folder to the app's external storage. No code change.
 - The pacer hold (s4_pacer_fix) on Android: needs a Present hook on the guest side for the Vulkan path. Next after
   this test.
+
+### Status 2026-12-02 (late): changes made, NOT built or run
+
+Phase 1 (measure): unchanged from the earlier entry; the pacer and Present counters now show real values on Android.
+Phase 3 (first step): the frame cap (s4_pacer_cap) stays off. Added instead: s4_android_pacer_hold (the Switch's Present
+hold at sub_8249E2F8, for Vulkan) and the Performance Hint on the guest's own work (s4_perf_hint).
+Audio: audio_android_prefill (3 frames) and audio_android_nice (nice -16 on the Audio Worker).
+Shipped shaders: a data step (copy shipped_shaders to the app's external files folder).
+Details and the checks for each line of the next log: progress-log.md, 2026-12-02 (late).

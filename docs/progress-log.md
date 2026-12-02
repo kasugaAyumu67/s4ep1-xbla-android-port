@@ -2,6 +2,41 @@
 
 Newest first.
 
+## 2026-12-02 (late): Android changes from the 17:50 log (audio, Present hold, perf hint); NOT built or run
+
+Evidence (sonic4_1_.log, 17:50:50 to 17:54:25, Poco X8 Pro Max, Mali-G925): guest swaps mean 38.2 a second (min 29.2,
+max 59.3); pacer steps about 734 per 10 s; guest work 3.1 ms a frame, pacer wait 12.7 ms; 122 pipelines, all before
+17:53:25; audio 12.0 percent silence (4,716 of 39,342 frames), longest gap between device callbacks 145.5 ms, game queue
+0 to 8 frames in every window; vsync on (FIFO); no "[s4 hint]" line and no "[thermal]" line in the log.
+
+Changes (Android only unless said; no build run):
+- sdk/src/audio/audio_system.cpp: audio_android_prefill (default 3 on Android, 0 elsewhere) sets the first count of the
+  client semaphores, so frames are made ahead at start. audio_android_nice (default on Android) calls setpriority(-16)
+  on the Audio Worker thread (THREAD_PRIORITY_AUDIO). The old set_priority(15) is SCHED_FIFO, which an Android app is
+  refused, so it never applied on Android. The [audio] line says whether nice -16 was accepted.
+- app/src/s4/s4_speed_diag.cpp:
+  - Performance Hint API loaded with dlsym (s4_perf_hint, default on). The game still builds for android-28. It now reports
+    the guest's own work per frame, not the frame interval (the interval held the pacer's wait, about 12.7 ms of 13.7).
+  - The frame stats now subtract the previous step's pacer wait, not the current step's (the old code mixed the two).
+  - s4_android_pacer_hold (default on): the s4_pacer_fix rule of the Switch, at the game's Present wrapper
+    (sub_8249E2F8). A Present after a deadline step runs with the object word 0x82586118 cleared, so its wake is skipped,
+    and the word is restored afterwards. The "woke / held back" counters are now real on Android.
+  - s4_pacer_cap stays off: the 2026-12-02 cap test lowered the swaps.
+
+What to check in the next log (each line that confirms or rejects a change):
+- "[audio] worker thread tid N at nice -16" or "setpriority(-16) refused": which one the device gave.
+- "[audio] SDL in 10 s": silence share should fall below about 2 percent; "longest gap" below about 30 ms; "game queue"
+  minimum at 1 or more.
+- "[s4 hint] session created" (Android 13+) or "no Performance Hint API". Then "[s4 frame] guest work": should be near
+  the reported work.
+- "[s4 speed]": "Presents that woke ... held back N" now non-zero. Pacer steps per swap should move toward 1.0.
+- "[fps] guest swaps": should rise from about 38 toward 60. If it falls, set s4_android_pacer_hold = false and s4_perf_hint = false in
+  sonic4.toml and compare again (the two are separate changes; test them one at a time).
+- Vsync: test off and on on the same scene (performance-plan.md, phase 2).
+
+Not done here: the shipped_shaders folder is data, not code (copy the folder to the app's external files folder, see
+app/src/android/s4_app_android.cpp:141). Not built: the NDK and the codegen output (default.xex) are not in this session.
+
 ## 2026-12-02 (audio, other ports): SDL's low-latency mode on Android
 
 - The bundled SDL is 3.5.0. The SDL 3.2.10 Android crackling was fixed in 3.2.12, so that bug is not in this build.

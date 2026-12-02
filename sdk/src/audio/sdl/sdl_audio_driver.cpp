@@ -61,6 +61,12 @@ REXCVAR_DEFINE_BOOL(audio_android_low_latency, false, "Audio",
 REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 6 : 0, "Audio",
                      "Frames the driver keeps queued ahead of the device, topped up after a gap (0 = off, one release per "
                      "frame played).");
+// S4ep1-nx (2026-12-02): a short fade at each underrun and at each resume. A frame that is missing and replaced by
+// silence is a step from the last sample to zero, which the ear hears as a click; the resume is a step back. The
+// fade-out runs the last sample down to zero over this many milliseconds, and the fade-in brings the first audio back
+// up over the same time. Army of Two's audio fader, vbagx 3.0.1 and AudioFree use the same ramps. 0 = off (as before).
+REXCVAR_DEFINE_INT32(audio_underrun_fade_ms, REX_PLATFORM_ANDROID ? 3 : 0, "Audio",
+                     "Milliseconds of fade-out at an underrun and fade-in at the resume (0 = none, as before).");
 REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",
                     "Diagnostic: a thread requests a game frame every 5.333 ms (like the pump of the "
                     "Switch driver) and SDL stops releasing the semaphore on consumption");
@@ -174,6 +180,56 @@ void RecordOutput(const float* data, int bytes, uint32_t channels) {
                 dump_output.samples.size() / channels, channels, path.string());
   }
   dump_output.samples = std::vector<float>();
+}
+
+// S4ep1-nx (2026-12-02): the underrun ramps (see audio_underrun_fade_ms). Called once per device frame, on SDL's audio
+// thread only. Silent frames: the last output sample decays linearly to zero. Frames of audio after silence: the
+// first samples rise linearly from zero. Output frames of the normal path only (the burst diagnostic is left as it was).
+struct UnderrunFade {
+  static constexpr uint32_t kMaxChannels = 8;
+  float last[kMaxChannels] = {};  // the last sample frame of the last audio output, per channel
+  uint32_t silent_frames = 0;     // sample frames of silence so far (capped at the fade length)
+  uint32_t fade_in_left = 0;      // sample frames of the fade-in still to apply
+  bool silent = true;             // the last output was silence (true at start)
+};
+UnderrunFade underrun_fade;
+
+void ApplyUnderrunFade(float* data, uint32_t channels, uint32_t frames, bool silent_frame) {
+  const uint32_t length = uint32_t(std::max(REXCVAR_GET(audio_underrun_fade_ms), 0)) * 48u;  // 48 samples per ms
+  if (length == 0 || channels == 0 || channels > UnderrunFade::kMaxChannels) {
+    return;
+  }
+  UnderrunFade& f = underrun_fade;
+  if (silent_frame) {
+    for (uint32_t i = 0; i < frames; ++i) {
+      const float gain = f.silent_frames < length ? 1.0f - float(f.silent_frames) / float(length) : 0.0f;
+      for (uint32_t c = 0; c < channels; ++c) {
+        data[i * channels + c] = f.last[c] * gain;
+      }
+      if (f.silent_frames < length) {
+        ++f.silent_frames;
+      }
+    }
+    f.silent = true;
+    f.fade_in_left = 0;
+    return;
+  }
+  if (f.silent) {
+    f.silent = false;
+    f.silent_frames = 0;
+    f.fade_in_left = length;
+  }
+  for (uint32_t i = 0; i < frames && f.fade_in_left > 0; ++i, --f.fade_in_left) {
+    const float gain = float(length - f.fade_in_left) / float(length);
+    for (uint32_t c = 0; c < channels; ++c) {
+      data[i * channels + c] *= gain;
+    }
+  }
+  if (frames > 0) {
+    for (uint32_t c = 0; c < channels; ++c) {
+      f.last[c] = data[(frames - 1) * channels + c];
+    }
+  }
 }
 
 void CountFrame(bool silence) {
@@ -497,6 +553,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
         sdl_callback_count++;
       }
       std::memset(data, 0, len);
+      ApplyUnderrunFade(data, driver->sdl_device_channels_, channel_samples_, true);
       if (!SDL_PutAudioStreamData(stream, data, len)) {
         REXAPU_ERROR("SDL_PutAudioStreamData() failed while filling silence: {}", SDL_GetError());
         break;
@@ -527,6 +584,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
             break;
         }
       }
+      ApplyUnderrunFade(data, driver->sdl_device_channels_, channel_samples_, false);
       if (!SDL_PutAudioStreamData(stream, data, len)) {
         REXAPU_ERROR("SDL_PutAudioStreamData() failed: {}", SDL_GetError());
         driver->frames_unused_.push(buffer);

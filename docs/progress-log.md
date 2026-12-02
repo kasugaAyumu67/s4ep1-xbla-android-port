@@ -2,6 +2,36 @@
 
 Newest first.
 
+## 2026-12-02 (second pass, other ports): underrun fade and sustained performance mode; NOT built or run
+
+Search (ReXGlue issues and forks, Liberty Recomp Android and its Mali fork, Blue Dragon Android, GoldenEye Recomp,
+Army of Two recomp, vbagx, AudioFree, the Android docs):
+- rexglue-sdk #500: WaitMultiple polled every 1 ms and used 75 % of a core in the audio worker. This tree already
+  has the event-driven wait (thread_wait_blocking, on by default in threading_posix.cpp): nothing to do.
+- rexglue-sdk v0.10.0 #403 (audio stretch, keep SDL timer resolution): the timer call is for Win32 and Linux; the
+  Android build does not use it. Not ported.
+- Army of Two recomp (ReXGlue SDK fork): "audio underrun fade". vbagx 3.0.1, AudioFree and Chromium's audio fader use
+  the same ramps. This tree cut straight from the last sample to zero at each underrun, which the ear hears as a click.
+- Liberty Recomp Android 0.5.9.2: sustained performance mode for steadier frame rates on long sessions.
+- Blue Dragon Android v2 (ReXGlue): an FPS limiter and vsync that fought each other caused a periodic stutter. This
+  tree has no frame limiter on the MAILBOX path (the pacer and the present mode are the only timing), so no change.
+
+Changes (Android only; other platforms keep their defaults):
+- sdk/src/audio/sdl/sdl_audio_driver.cpp: audio_underrun_fade_ms (Android 3 ms, other platforms 0 = as before). Silent
+  frames: the last sample decays linearly to zero over the fade. The first audio after silence rises from zero over
+  the same time. Applied on the normal output path only; the burst diagnostic is unchanged.
+  Host check (g++, helper copied from the file): fade-out 0.5 to 0 in 144 samples; fade-in from 0 after silence
+  (0.44 at sample 128 of 144); 0 ms is a no-op.
+- android/app/src/main/java/com/s4ep1/nx/GameActivity.java: Window.setSustainedPerformanceMode(true) in onCreate
+  (API 24+, minSdk 29 is fine).
+
+What to check in the next log:
+- Listening test: the clicks at each gap should be gone. "[audio] device" lines unchanged (the gaps are still there,
+  only their edges are smoothed).
+- "[fps] guest swaps": with the sustained mode the peak may drop while the steady rate rises. If the first minutes are
+  slower than the 2026-12-01 log and the late minutes are steadier, keep it. If both are slower, remove the override.
+- "[thermal]": the sustained mode should keep the status from rising in the plateau.
+
 ## 2026-12-02 (performance pass): MAILBOX on Android, deeper audio cushion; NOT built or run
 
 Evidence used: the 2026-12-01 device log (performance-plan.md), the 2026-12-02 late log (presenter at 8.3 ms a paint,

@@ -2,6 +2,24 @@
 
 Newest first.
 
+## 2026-12-02 (night): measurement for the frame rhythm (step A), log only
+
+Added (no behaviour change):
+- sdk/src/ui/vulkan/vulkan_device.cpp: "[present] device extension X: offered / not offered" for VK_GOOGLE_display_timing,
+  VK_EXT_present_timing, VK_KHR_present_id, VK_KHR_present_wait, the fifo_latest_ready pair, VK_KHR_shared_presentable_image,
+  and the swapchain_maintenance1 pair. Logged once at device creation.
+- sdk/src/ui/vulkan/vulkan_presenter.cpp:
+  - "[present] the surface offers: ...; the swapchain uses ..." at swapchain creation, listing every mode by name.
+  - present_rhythm_stats (default on Android): every 10 s, "[present] rhythm 10 s": the interval between every present
+    (paint) and between new game images, in buckets <4, 4-8, 8-12, 12-16.7, 16.7-20, 20-25, 25-33, 33-50, >=50 ms.
+
+What to read in the next log:
+- Whether VK_GOOGLE_display_timing or VK_EXT_present_timing is "offered". If not, Swappy-style timestamps are not possible
+  on this driver and the options are the present mode and the game's own pacing.
+- Whether MAILBOX is in "the surface offers". If it is not, the mode choice is FIFO or FIFO_RELAXED only.
+- The new-image buckets: at 60 Hz a steady game shows 16.7 (one refresh) almost always; at 120 Hz, 33.3 (two refreshes).
+  Spread across the buckets is the judder. The paint buckets show the presenter's own cadence.
+
 ## 2026-12-02 (evening): device log sonic4.log (18:47), the first run of the Android changes
 
 Result of the changes (from the log, 18:47:37 to 18:48:22):

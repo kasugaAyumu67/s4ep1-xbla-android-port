@@ -309,6 +309,25 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
           *requested_extension_it->second = true;
         }
       }
+      // S4ep1-nx (2026-12-02, measurement only): the presentation-timing extensions this driver offers, whether or not
+      // they are enabled. The frame pacing options depend on them (VK_GOOGLE_display_timing, VK_EXT_present_timing).
+      static const char* const kPresentationInterest[] = {
+          "VK_GOOGLE_display_timing",          "VK_EXT_present_timing",
+          "VK_KHR_present_id",                 "VK_KHR_present_wait",
+          "VK_KHR_present_mode_fifo_latest_ready", "VK_EXT_present_mode_fifo_latest_ready",
+          "VK_KHR_shared_presentable_image",   "VK_EXT_swapchain_maintenance1",
+          "VK_KHR_swapchain_maintenance1",
+      };
+      for (const char* wanted : kPresentationInterest) {
+        bool offered = false;
+        for (const VkExtensionProperties& offer : supported_extensions) {
+          if (std::strcmp(offer.extensionName, wanted) == 0) {
+            offered = true;
+            break;
+          }
+        }
+        REXLOG_INFO("[present] device extension {}: {}", wanted, offered ? "offered" : "not offered");
+      }
     }
   }
 

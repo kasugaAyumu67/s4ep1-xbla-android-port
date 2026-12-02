@@ -16,7 +16,9 @@
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -218,6 +220,11 @@ REXCVAR_DEFINE_BOOL(present_sealed_lazy_refresh, REX_PRESENT_SEALED_LAZY_DEFAULT
                     "shutdown). When off it goes back to one submission per frame")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
+// S4ep1-nx (2026-12-02, measurement only): the rhythm of the presents, every 10 s. Android default on.
+REXCVAR_DEFINE_BOOL(present_rhythm_stats, REX_PLATFORM_ANDROID ? true : false, "UI/Presenter",
+                    "Log the interval between presents (all paints) and between new game images, in buckets of ms, "
+                    "every 10 s. Log only.");
+
 namespace rex {
 namespace ui {
 namespace vulkan {
@@ -372,6 +379,65 @@ uint64_t PaintedSpan(size_t chunk, uint64_t from) {
   g_painted_ns[chunk] += ns;
   g_painted_ns_worst[chunk] = std::max(g_painted_ns_worst[chunk], ns);
   return now;
+}
+
+// Rhythm of the presents (present_rhythm_stats). Only the painting thread calls these.
+constexpr size_t kRhythmBuckets = 9;
+constexpr const char* kRhythmNames[kRhythmBuckets] = {"<4", "4-8", "8-12", "12-16.7", "16.7-20", "20-25",
+                                                      "25-33", "33-50", ">=50"};
+size_t RhythmBucket(double ms) {
+  static const double kEdges[kRhythmBuckets - 1] = {4, 8, 12, 16.7, 20, 25, 33, 50};
+  size_t b = 0;
+  while (b < kRhythmBuckets - 1 && ms >= kEdges[b]) ++b;
+  return b;
+}
+struct RhythmStats {
+  std::chrono::steady_clock::time_point window_start{}, last_paint{}, last_new{};
+  const void* last_image = nullptr;
+  uint32_t paint_buckets[kRhythmBuckets] = {};
+  uint32_t new_buckets[kRhythmBuckets] = {};
+  uint32_t paints = 0, news = 0;
+  void Log(std::chrono::steady_clock::time_point now) {
+    const auto text = [](const uint32_t* b) {
+      std::string out;
+      for (size_t i = 0; i < kRhythmBuckets; ++i) {
+        out += std::string(kRhythmNames[i]) + " ms: " + std::to_string(b[i]) + (i + 1 < kRhythmBuckets ? ", " : "");
+      }
+      return out;
+    };
+    REXLOG_INFO("[present] rhythm 10 s: {} paints (intervals {}); {} new game images (intervals {})", paints,
+                text(paint_buckets), news, text(new_buckets));
+    std::fill(std::begin(paint_buckets), std::end(paint_buckets), 0u);
+    std::fill(std::begin(new_buckets), std::end(new_buckets), 0u);
+    paints = 0;
+    news = 0;
+    window_start = now;
+  }
+};
+RhythmStats g_rhythm;
+
+void RhythmNotePaint() {
+  const auto now = std::chrono::steady_clock::now();
+  if (g_rhythm.window_start.time_since_epoch().count() == 0) g_rhythm.window_start = now;
+  if (g_rhythm.last_paint.time_since_epoch().count() != 0) {
+    const double ms = std::chrono::duration<double, std::milli>(now - g_rhythm.last_paint).count();
+    ++g_rhythm.paint_buckets[RhythmBucket(ms)];
+  }
+  g_rhythm.last_paint = now;
+  ++g_rhythm.paints;
+  if (std::chrono::duration<double>(now - g_rhythm.window_start).count() >= 10.0) g_rhythm.Log(now);
+}
+
+void RhythmNoteNewImage(const void* image) {
+  if (image == g_rhythm.last_image) return;
+  g_rhythm.last_image = image;
+  const auto now = std::chrono::steady_clock::now();
+  if (g_rhythm.last_new.time_since_epoch().count() != 0) {
+    const double ms = std::chrono::duration<double, std::milli>(now - g_rhythm.last_new).count();
+    ++g_rhythm.new_buckets[RhythmBucket(ms)];
+  }
+  g_rhythm.last_new = now;
+  ++g_rhythm.news;
 }
 
 void PaintedDumpIfTouches(uint32_t sends_in_flight) {
@@ -1902,6 +1968,23 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
       uint32_t(swapchain_create_info.presentMode), name_mode,
       swapchain_create_info.minImageCount);
 
+  {
+    // S4ep1-nx (2026-12-02, measurement only): every presentation mode the surface offers, by name.
+    std::string offered;
+    for (VkPresentModeKHR mode : present_modes) {
+      const char* name = "other";
+      switch (mode) {
+        case VK_PRESENT_MODE_IMMEDIATE_KHR: name = "IMMEDIATE"; break;
+        case VK_PRESENT_MODE_MAILBOX_KHR: name = "MAILBOX"; break;
+        case VK_PRESENT_MODE_FIFO_KHR: name = "FIFO"; break;
+        case VK_PRESENT_MODE_FIFO_RELAXED_KHR: name = "FIFO_RELAXED"; break;
+        default: break;
+      }
+      offered += std::string(offered.empty() ? "" : ", ") + name;
+    }
+    REXLOG_INFO("[present] the surface offers: {}; the swapchain uses {}", offered, name_mode);
+  }
+
   present_queue_family_out = queue_family_index_present;
   image_format_out = swapchain_create_info.imageFormat;
   image_extent_out = swapchain_create_info.imageExtent;
@@ -2184,6 +2267,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
     // multiple threads can't paint the main target at the same time).
   }
   profile = PaintedSpan(kChunkMailbox, profile);
+  if (REXCVAR_GET(present_rhythm_stats) && guest_output_image) RhythmNoteNewImage(guest_output_image.get());
   if (PaintedActiveProfile() && guest_output_image) {
     static const void* last_guest_image = nullptr;
     if (guest_output_image.get() == last_guest_image) {
@@ -2815,6 +2899,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
         vulkan_device_->AcquireQueue(paint_context_.present_queue_family, 0);
     profile = PaintedSpan(kChunkPadlockPresent, profile);
     present_result = dfn.vkQueuePresentKHR(queue_acquisition.queue(), &present_info);
+    if (REXCVAR_GET(present_rhythm_stats)) RhythmNotePaint();
     profile = PaintedSpan(kChunkPresent, profile);
   }
   /*

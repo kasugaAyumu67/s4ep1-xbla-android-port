@@ -40,9 +40,11 @@ int64_t NowNs() {
 // 770-800 steps in 10 s at a steady 60 swaps a second (600 is full speed), so the game's logic ran about 1.3x.
 // This holds each step to at least one 60 Hz period after the previous one. It only delays a step that would come
 // early; a frame longer than 16.67 ms is not changed.
-REXCVAR_DEFINE_BOOL(s4_pacer_cap, true, "S4ep1-nx",
+REXCVAR_DEFINE_BOOL(s4_pacer_cap, false, "S4ep1-nx",
                     "Android: the frame thread takes no two steps less than one 60 Hz period apart, so the game "
-                    "runs at 60 steps a second (it ran about 1.3x without this). Off: the game's own timing.");
+                    "runs at 60 steps a second (it ran about 1.3x without this). Default off: on the 2026-12-02 "
+                    "Poco log it held about 97 percent of the steps and the guest swaps fell from about 60 to about "
+                    "45 a second. On: the cap as tested.");
 
 constexpr int64_t kFramePeriodNs = 16666667;  // 60 Hz
 int64_t g_cap_last_enter_ns = 0;              // frame thread only, like the frame stats below

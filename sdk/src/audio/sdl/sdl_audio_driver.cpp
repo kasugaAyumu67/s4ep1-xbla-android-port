@@ -26,6 +26,7 @@
 #include <rex/dbg.h>
 #include <rex/filesystem.h>
 #include <rex/logging.h>
+#include <rex/platform.h>
 #include <rex/perf/counter.h>
 #include <SDL3/SDL.h>
 
@@ -34,6 +35,12 @@ REXCVAR_DEFINE_INT32(audio_sdl_burst_frames, 0, "Audio",
                      "Diagnostic: the SDL driver pulls the game's frames N at a time, with N "
                      "releases in a row, like the Switch driver with 4-frame buffers; "
                      "0 or 1 = one by one, as usual");
+#if REX_PLATFORM_ANDROID
+// S4ep1-nx (Android only): open the output as stereo even when the device reports more channels. The Poco X8 Pro Max
+// reports 6 ch at 48 kHz; this tests the multichannel path against stereo. Not compiled for other platforms.
+REXCVAR_DEFINE_BOOL(audio_sdl_force_stereo, false, "Audio",
+                    "Android diagnostic: open the output as stereo even when the device reports more channels.");
+#endif
 REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",
                     "Diagnostic: a thread requests a game frame every 5.333 ms (like the pump of the "
                     "Switch driver) and SDL stops releasing the semaphore on consumption");
@@ -167,7 +174,12 @@ bool SDLAudioDriver::Initialize() {
 
   // A 1-channel device gets the stereo fold too, then SDL collapses to mono.
   // Handing it a 6ch stream instead would use SDL's own downmix.
-  if (obtained_spec.channels <= 2) {
+#if REX_PLATFORM_ANDROID
+  const bool force_stereo = REXCVAR_GET(audio_sdl_force_stereo);
+#else
+  const bool force_stereo = false;
+#endif
+  if (obtained_spec.channels <= 2 || force_stereo) {
     SDL_DestroyAudioStream(sdl_stream_);
     sdl_stream_ = nullptr;
     desired_spec.channels = 2;

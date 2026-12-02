@@ -2,6 +2,61 @@
 
 Newest first.
 
+## 2026-12-02 (evening): the frame cap test; cap off by default, audio path test added
+
+Evidence (Poco X8 Pro Max, two sessions of 14:23 to 15:06 and 15:31 to 15:55, sonic4.log, cap on):
+- [s4 speed]: pacer steps 594 to 598 every 10 s. The first check of the 2026-12-02 entry is met: steps fell from 754 to 835
+  to about 600. So the extra steps were the cause of the 1.3x logic speed, and the cap removed them.
+- [s4 cap]: held back 570 to 593 of about 596 steps, and waited 4300 to 5460 ms in total every 10 s. The entry expected
+  "a few tens of ms". That did not happen: the cap sleeps on almost every step, about 8.6 ms each, so it is pacing every
+  frame and not only the early ones. The pacer's own wait (about 7.7 ms, [s4 frame]) is a second sleep in the same frame.
+- [fps] guest swaps, the counter in command_processor (VdSwap packets processed): 45.5 a second on average over 810
+  five-second windows, 40 to 50 in most, down to 30. The phase 1 log of 10:21 (cap off, same device) had 59.5 to 60.1.
+  Steps stayed at 60 a second, so about one step in four no longer produces a swap. This matches the presenter: 240
+  new images per 5 s (48 a second) against 120 paints a second, so half the paints repeat the last image, unevenly.
+- [s4 frame]: interval mean 16.8 ms, worst 33 ms in one window, over 33 ms in 2 frames in the whole session. The frame
+  thread's own work is about 2 ms, so the game is not CPU bound.
+- [audio]: 1875 to 1879 blocks with data every 10 s (48 kHz, 256-sample blocks: the expected count). 22 silent blocks in
+  the whole session, all in two windows: at start (14:23:53) and at 15:31:24, which is the restart of the audio endpoint
+  and the pipeline burst (94 pipeline creations in that 5 min window, 131 vertex_shader_not_found). The audio driver
+  delivers the game's audio in real time. The log does not show underruns that would explain choppy audio.
+- The endpoint is reported as 6 ch, 48000 Hz, format 0x8120 (float32). The multichannel path is therefore the one in use.
+- Pipeline creations: 432 "Creating graphics pipeline" lines. 196 fall in the first 20 minutes of the first session and 140 in the 15:30 window (a level start); the rest are spread out.
+
+Diagnosis (what the numbers show, and what they do not show):
+- Shown: the cap is the most likely cause of the drop from about 60 to about 45 guest swaps a second. The only change
+  between the two sessions is the cap (the phase 1 build had no cap). It is not yet shown on the same scene: the A/B below
+  is the test.
+- Not shown: why the cap lowers the swap rate. The swap counter is incremented on the command processor thread, and the
+  cap changes the timing of the frame thread's steps. The mechanism is not known.
+- Not shown: the cause of the choppy audio. The silence counts are too low to be the cause. Candidates, each to test:
+  the 6 ch device stream (audio_sdl_force_stereo), the audio worker running at normal priority on Android (the Switch runs
+  it above the game threads; audio_diag_critical_priority only acts on Win32), and the frame thread's cap sleeps
+  delaying the input and the picture. Do not treat any of them as the cause until the test shows it.
+
+Changes in this step (Android only; host syntax check of the audio driver passed, with the Android branch forced on;
+the APK is not built yet, the build runs in CI through .github/workflows/android.yml; not run on a device):
+- app/src/s4/s4_speed_diag.cpp: s4_pacer_cap default is now false. The cap stays available. The description gives the
+  reason.
+- sdk/src/audio/sdl/sdl_audio_driver.cpp: new cvar audio_sdl_force_stereo (default false), declared only under
+  REX_PLATFORM_ANDROID, so desktop builds do not get it. When on, the output opens as stereo even if the device reports
+  6 channels (the existing stereo fallback, reused). Off, nothing changes.
+
+Tests to run next, one at a time, same scene, 60 s each, one numbered log per run:
+1. Baseline: this build, cap off. Expect guest swaps near 60 a second and steps near 600 (if steps stay near 780 the
+   pacer is not capped, so check the [s4 speed] line). If swaps stay near 45, the cap was not the cause.
+2. vulkan_submit_on_primary_buffer_end = false in sonic4.toml (a config change only). The Jim Earthworm port
+   (earthworm-jim-hd-recompiled, ewj/src/settings.cpp, ApplyRuntimeOverrides) turns this off for D3D12 because a submit at
+   every primary buffer end stalled its game to about 27 ms a frame. Expect guest swaps to rise toward 60 if the submits
+   are the limit. This is the first candidate for the lower frame rate on the GPU side. Mali is untested with it.
+3. audio_sdl_force_stereo = true in sonic4.toml, with test 1's settings. Compare the audio by ear and with the silence
+   counts. The silence counts should stay about the same, so this test is about how the audio sounds.
+4. Only if 1 to 3 do not explain the audio: the audio worker priority on Android (the Switch's critical-priority setting).
+   Needs its own build and a log line that says whether the device accepted the priority.
+
+Not done here: the shipped shader cache (no shipped_shaders folder on the device in this session), the stored-pipeline
+skip (vertex_shader_not_found, 131 in the 15:31 window), and the Present hook on the Vulkan path.
+
 ## 2026-12-02: Android frame cap (phase 3, first step); the game ran about 1.3x in logic
 
 Evidence (the Poco X8 Pro Max session of 10:21 to 10:33, phase 1 build, sonic4.log):

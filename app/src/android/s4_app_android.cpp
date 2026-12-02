@@ -20,6 +20,7 @@
 #include <system_error>
 
 #include <android/log.h>
+#include <SDL3/SDL_events.h>
 #include <spdlog/sinks/base_sink.h>
 
 namespace {
@@ -35,22 +36,22 @@ banjo_deko3d_zcull = true
 masseffect_native_deferred_recording = true
 banjo_cpu_enhancements = true
 banjo_noncpu_enhancements = true
-audio_sdl_burst_frames = 0
-banjo_renut_textures_reserve_mb = 512
-banjo_renut_render_height_handheld = 360
+audio_sdl_burst_frames = 1
+banjo_renut_textures_reserve_mb = 256
+banjo_renut_render_height_handheld = 400
 banjo_renut_dynamic_resolution = true
 banjo_renut_dynamic_handheld_low = 400
 banjo_renut_dynamic_handheld_high = 540
 banjo_renut_dynamic_docked_low = 720
 banjo_renut_dynamic_docked_high = 1080
-banjo_renut_dynamic_steps = 5
-banjo_renut_dynamic_gpu_ms = 14.0
-banjo_renut_dynamic_up_s = 0.75
+banjo_renut_dynamic_steps = 4
+banjo_renut_dynamic_gpu_ms = 22.0
+banjo_renut_dynamic_up_s = 1.0
 msaa_level = 0
 renut_aspect_ratio = "Auto"
-frame_cap = "60"
+frame_cap = "auto"
 banjo_deko3d_async_cache_reads = true
-)";
+);
 
 }  // namespace
 
@@ -112,6 +113,34 @@ class S4App : public rex::ReXApp {
   }
 
   void OnPostInitLogging() override { rex::AddSink(std::make_shared<LogcatSink>()); }
+
+  // Detect and set native display refresh rate for optimal FPS
+  // Supported: 60, 90, 120, 144 Hz; "auto" uses system default
+  static std::string DetermineOptimalFrameCap() {
+    // Try to get display refresh rate via SDL
+    int mode_index = -1;
+    int display_index = SDL_GetWindowDisplayIndex(window() ? window()->GetHandle() : nullptr);
+    if (display_index >= 0) {
+      mode_index = SDL_GetWindowDisplayMode(display_index);
+    }
+    if (mode_index >= 0) {
+      SDL_DisplayMode dm;
+      if (SDL_GetCurrentDisplayMode(display_index, &dm) == 0) {
+        double hz = dm.refresh_rate;
+        // Convert to integer FPS options
+        if (hz >= 139.0) return "144";
+        if (hz >= 119.0) return "120";
+        if (hz >= 89.0) return "90";
+        return "60";  // default
+      }
+    }
+    // Fall back to config override
+    const char* override = REXCVAR_GET(frame_cap_override).c_str();
+    if (strcmp(override, "auto") == 0 || override == nullptr) {
+      return "60";  // safe default
+    }
+    return override;
+  }
 
   // Every root lives in the app's internal storage. The game is imported there (MainActivity: getFilesDir()/game_root).
   void OnConfigurePaths(rex::PathConfig& paths) override {

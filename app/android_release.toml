@@ -20,4 +20,9 @@ banjo_deko3d_zcull = true
 banjo_gpu_boost = true
 
 # Audio (Low latency hints)
-audio_sdl_burst_frames = 2 # Menos latencia
+audio_sdl_burst_frames = 1 # Menos latencia (1 frame vs 2: reduce stuttering)
+
+# High refresh rate display support (2026-11-15: detect and use native refresh rate)
+# Supported values: 60, 90, 120, 144
+# Auto-detect based on display capability; set fixed value to override
+frame_cap_override = "auto" # "60", "90", "120", "144" or "auto"

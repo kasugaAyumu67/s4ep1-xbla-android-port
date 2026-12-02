@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #include <rex/assert.h>
@@ -108,6 +110,12 @@ REXCVAR_DEFINE_BOOL(present_thread_no_discards, true, "UI/Presenter",
                     "frame instead of dropping it. With a presenter that keeps up it never waits; if it "
                     "is tight, it slows the game to its pace, which is STEADY. With false it goes back to "
                     "the build 113 behavior: higher nominal FPS and far more stuttering");
+
+REXCVAR_DEFINE_INT32(ui_paint_min_interval_us, 8000, "UI/Presenter",
+                     "Android: the least time between two paints on the UI thread, in microseconds. Every guest "
+                     "output refresh asks for a paint, and without a limit the UI thread painted about 290 times a "
+                     "second on a 120 Hz phone, mostly repeated frames that kept the GPU queue busy. 8000 = at most "
+                     "125 paints a second; 0 = no limit (as before)");
 
 REXCVAR_DEFINE_INT32(present_thread_wait_max_ms, 50, "UI/Presenter",
                      "Maximum time of that wait, in ms. It is a safety net in case the "
@@ -2017,6 +2025,21 @@ void Presenter::WaitForUITickFromUIThread() {
       return;
     }
     dxgi_ui_tick_signal_condition_.wait(dxgi_ui_tick_lock);
+  }
+#elif REX_PLATFORM_ANDROID
+  // Android has no DXGI vblank to wait for, so nothing above limits how often the UI thread paints. Each
+  // guest output refresh asks for a paint: the Sonic 4 log (2026-12-01) showed about 290 paints a second on a
+  // 120 Hz phone, most of them repeats of the same frame, which kept the GPU queue and its lock busy when the
+  // game submitted its own work. Wait here until ui_paint_min_interval_us has passed since the last paint.
+  // A guest frame that arrives in that window is painted at its end, at most that much later.
+  static std::chrono::steady_clock::time_point last_ui_paint{};
+  const int32_t min_interval_us = REXCVAR_GET(ui_paint_min_interval_us);
+  if (min_interval_us > 0) {
+    const auto next_paint = last_ui_paint + std::chrono::microseconds(min_interval_us);
+    if (next_paint > std::chrono::steady_clock::now()) {
+      std::this_thread::sleep_until(next_paint);
+    }
+    last_ui_paint = std::chrono::steady_clock::now();
   }
 #endif  // XE_PLATFORM
 }

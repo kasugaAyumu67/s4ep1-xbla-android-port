@@ -693,6 +693,10 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
     ShaderStoredHeader shader_header;
     std::vector<uint32_t> ucode_dwords;
     ucode_dwords.reserve(0xFFFF);
+    // S4ep1-nx: why the reading stopped, and how much of the file was dropped. Before this, a stop was silent, and
+    // the pipeline descriptions that needed the dropped shaders failed to prewarm (vertex_shader_not_found).
+    uint32_t shader_storage_loaded_count = 0;
+    const char* shader_storage_stop_reason = "end of file";
     while (true) {
       if (!fread(&shader_header, sizeof(shader_header), 1, shader_storage_file_)) {
         break;
@@ -701,11 +705,13 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
       ucode_dwords.resize(shader_header.ucode_dword_count);
       if (shader_header.ucode_dword_count &&
           !fread(ucode_dwords.data(), ucode_byte_count, 1, shader_storage_file_)) {
+        shader_storage_stop_reason = "truncated record";
         break;
       }
       uint64_t ucode_data_hash = XXH3_64bits(ucode_dwords.data(), ucode_byte_count);
       if (shader_header.ucode_data_hash != ucode_data_hash) {
         // Validation failed.
+        shader_storage_stop_reason = "hash mismatch";
         break;
       }
       shader_storage_valid_bytes += sizeof(shader_header) + ucode_byte_count;
@@ -717,9 +723,22 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
       }
       // Loaded from the current storage - don't write again.
       shader->set_ucode_storage_index(shader_storage_index_);
+      ++shader_storage_loaded_count;
     }
+    uint64_t shader_storage_file_bytes = 0;
+    if (rex::filesystem::Seek(shader_storage_file_, 0, SEEK_END)) {
+      shader_storage_file_bytes = uint64_t(rex::filesystem::Tell(shader_storage_file_));
+    }
+    REXGPU_INFO("S4 shader storage {:08X}: {} bytes on disk, header valid, {} shaders loaded, stopped at {} "
+                "({} bytes dropped)",
+                title_id, shader_storage_file_bytes, shader_storage_loaded_count, shader_storage_stop_reason,
+                shader_storage_file_bytes - shader_storage_valid_bytes);
     rex::filesystem::TruncateStdioFile(shader_storage_file_, shader_storage_valid_bytes);
   } else {
+    // S4ep1-nx: the header is not read when the file is new, so its fields are not printed here.
+    REXGPU_INFO("S4 shader storage {:08X}: no valid header (new file, or from another build), the file is started "
+                "over; its shaders are translated again",
+                title_id);
     rex::filesystem::TruncateStdioFile(shader_storage_file_, 0);
     shader_storage_file_header.magic = shader_storage_magic;
     shader_storage_file_header.version_swapped = rex::byte_swap(ShaderStoredHeader::kVersion);

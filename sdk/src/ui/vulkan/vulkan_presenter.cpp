@@ -75,16 +75,23 @@ REXCVAR_DEFINE_BOOL(present_wait_acquisition_in_cpu, false, "UI/Presenter",
 #if REX_PLATFORM_SWITCH
 // MAILBOX does not exist on the NVK VI surface: wsi_common_switch.c only exposes FIFO and IMMEDIATE.
 #define REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT false
+#define REX_VULKAN_ALLOW_MAILBOX_DEFAULT false
 // On the Switch IMMEDIATE is on even though MAILBOX is not (see the comment below).
 #define REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT true
 #elif REX_PLATFORM_ANDROID
-// S4ep1-nx: the phone renders no faster than the screen refreshes by default (FIFO, vsync). MAILBOX rendered as fast
-// as the game allowed, which kept the GPU and CPU busy and heated the phone. The port menu's "Frame limit: Off" turns
-// it back on (vulkan_allow_present_mode_mailbox).
+// S4ep1-nx (Android, 2026-12-02): MAILBOX is the default again, with FIFO as the fallback when the surface does not
+// offer it. Why: under FIFO the presenter blocks in vkAcquireNextImageKHR until the next vblank (the device log of
+// 2026-12-01: Acquire 6.1 to 6.9 ms mean, up to 19 ms, inside a thread that is otherwise idle), and a frame that
+// misses one vblank waits for the next, so the game settles at 1/2, 1/3 or 1/5 of 60 (the plateau at 11 to 13 swaps a
+// second). MAILBOX never blocks the producer; the game's own pacer still sets the rate, so the GPU does no more work
+// than before. The earlier heat concern (2026-11) is kept as a switch: vulkan_allow_present_mode_mailbox = false
+// returns to FIFO. Watch the "[thermal]" line next to the "[fps]" line when testing.
 #define REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT false
+#define REX_VULKAN_ALLOW_MAILBOX_DEFAULT true
 #define REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT false
 #else
 #define REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT true
+#define REX_VULKAN_ALLOW_MAILBOX_DEFAULT REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT
 #define REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT
 #endif
 
@@ -121,8 +128,9 @@ REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_immediate,
                     REX_VULKAN_ALLOW_PRESENT_MODE_IMMEDIATE_DEFAULT, "UI/Vulkan",
                     "Allow immediate present mode (no vsync)");
 
-REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_mailbox, REX_VULKAN_ALLOW_UNSYNCED_PRESENT_DEFAULT,
-                    "UI/Vulkan", "Allow mailbox present mode (triple buffering)");
+REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_mailbox, REX_VULKAN_ALLOW_MAILBOX_DEFAULT,
+                    "UI/Vulkan", "Allow mailbox present mode (triple buffering, no blocking acquire). "
+                    "Android: on by default; off = FIFO (vsync-quantized).");
 
 REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_fifo_relaxed, true, "UI/Vulkan",
                     "Allow FIFO relaxed present mode");

@@ -2,6 +2,37 @@
 
 Newest first.
 
+## 2026-12-02 (performance pass): MAILBOX on Android, deeper audio cushion; NOT built or run
+
+Evidence used: the 2026-12-01 device log (performance-plan.md), the 2026-12-02 late log (presenter at 8.3 ms a paint,
+Acquire 6.1 to 6.9 ms mean), and the presenter's own comment on the Switch (IMMEDIATE, 2026-11): FIFO quantizes the
+frame to 16.7, 33.3, 50.0 ms, so a frame that misses one vblank waits for the next one. The Android build has been on
+FIFO since 2026-11 ("heat"), and the plateau at 11 to 13 swaps a second is that quantization.
+
+Changes (Android only; other platforms keep their defaults):
+- sdk/src/ui/vulkan/vulkan_presenter.cpp: vulkan_allow_present_mode_mailbox defaults to ON on Android (new macro
+  REX_VULKAN_ALLOW_MAILBOX_DEFAULT). The surface still falls back to FIFO_RELAXED, then FIFO, if MAILBOX is not offered.
+  IMMEDIATE stays off on Android. Switch the cvar off to return to FIFO.
+- sdk/src/audio/sdl/sdl_audio_driver.cpp: audio_target_depth on Android 3 -> 6 frames (16 -> 32 ms). Still capped by
+  audio_maxqframes (8).
+
+Side effect to know: with a non-implicit-vsync surface, presenter.cpp (kGuestOutputThreadImmediately) presents from the
+guest output thread instead of the UI thread. That is the path the Switch already runs with IMMEDIATE.
+
+What to check in the next log (each line confirms or rejects a change):
+- "[present] the surface offers ...; the swapchain uses MAILBOX": if it says FIFO, the device does not offer MAILBOX
+  and nothing changed.
+- "[fps] guest swaps" should move up from 38 toward 60. If it does not, the presenter was not the limit: vulkan_allow_present_mode_mailbox = false and compare.
+- "[present] rhythm 10 s": the new-image buckets should concentrate at 16.7 ms.
+- "[thermal]" next to "[fps]": if the status rises to severe while the rate is steady, the heat concern of 2026-11 is real and the cvar goes back to false.
+- "[audio] device" line: the game queue minimum should be 3 or more; silence should fall below the 12 percent of the last logs.
+
+Not changed here: the prefill count is not added to the driver's permit estimate (g_permits starts at 0), so the first
+callbacks release up to 3 extra permits; harmless (the semaphore caps them) but it should be fixed with the next
+audio change. The external notes (LibertyRecompAndroid 0.5.9.2: sustained performance mode; GoW2 Android kit: FIFO
+plus a coarse sleep and spin for the last millisecond of pacing) were read; the pacing one is the cap already in
+s4_speed_diag.cpp and stays off until its test.
+
 ## 2026-12-02 (late night): audio queue top-up (first real change of this round)
 
 Why: after any gap the driver released one permit per frame played, which only replaced the frame just played. The queue

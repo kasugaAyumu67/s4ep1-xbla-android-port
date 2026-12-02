@@ -54,9 +54,11 @@ REXCVAR_DEFINE_BOOL(audio_android_low_latency, false, "Audio",
 #endif
 // S4ep1-nx: the queue depth the driver keeps ready. Each frame the device takes releases one permit for the worker to make
 // one more; without this, after a gap the queue never refills (the release only replaces the frame just played), so the
-// next jitter in the game's audio becomes another gap. Android: 3 frames (about 16 ms). 0 = the old behaviour (one release
-// per frame played, no top-up), used on the other platforms.
-REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 3 : 0, "Audio",
+// next jitter in the game's audio becomes another gap. Android: 6 frames (about 32 ms, was 3 = 16 ms: the device log of
+// 2026-12-02 showed the queue at 0 to 8 with 12 percent silence, so a 16 ms cushion did not absorb the producer's jitter).
+// Capped by audio_maxqframes (8), so the lead can never exceed 43 ms. 0 = the old behaviour (one release per frame
+// played, no top-up), used on the other platforms.
+REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 6 : 0, "Audio",
                      "Frames the driver keeps queued ahead of the device, topped up after a gap (0 = off, one release per "
                      "frame played).");
 REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",

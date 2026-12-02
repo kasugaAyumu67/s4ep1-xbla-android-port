@@ -5,12 +5,14 @@
 
 # <h1 align="center">Sonic 4 ep 1 XBLA Android Port</h1>
 
-A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 XBLA, 2010), made with
+A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 Xbox Live Arcade, 2010), made with
 [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation
 
 ## Status
 
 -In development, the game boots with audio and the touch controls working but the game runs with a lot of inconsistencies in the performance
+
+-The audio is slowed and with bugs
 
 -No release yet
 

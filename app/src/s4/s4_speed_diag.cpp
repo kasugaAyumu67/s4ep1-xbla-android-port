@@ -79,8 +79,10 @@ void MaybeReport() {
   }
   if (now < due || !next.compare_exchange_strong(due, now + 10000))
     return;
-  REXLOG_INFO("[s4 speed] 10 s: pacer steps {} (600 = full speed); Presents that woke the frame thread {}, held back {}",
-              g_pacer.exchange(0), s4::g_present_wakes.exchange(0), s4::g_present_skips.exchange(0));
+  REXLOG_INFO("[s4 speed] 10 s: pacer steps {} (600 = full speed); Presents that woke the frame thread {}, held back {}, "
+              "Presents with no frame-thread object {}",
+              g_pacer.exchange(0), s4::g_present_wakes.exchange(0), s4::g_present_skips.exchange(0),
+              s4::g_present_no_obj.exchange(0));
 }
 // Frame split for the frame thread, every 5 s: the time between two pacer entries (the frame interval), the time
 // spent inside the pacer (its own waits), and the rest (the guest's CPU work). Log only, no behavior change.

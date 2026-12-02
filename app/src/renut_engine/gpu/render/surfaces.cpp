@@ -502,7 +502,14 @@ void LatchResolutionScaleLocked() {
       g_code_height[0] = hh;  // banjo-nx (2026-10-28, night_gpu5): CodeForHeightLocked's
       g_code_height[1] = dh;
 #endif
+      // Android optimization: limit internal heights to prevent excessive resolution changes
+      // on devices with limited GPU memory (like Mali-G925)
       g_internal_heights = uint32_t(hh) | uint32_t(dh) << 16;
+      // Cap at 540p for handheld to keep GPU load reasonable on mid-range devices
+      if (!ConsoleDocked() && hh > 540) {
+        RGPU_WARN("[android] handheld height {} capped to 540 for GPU memory constraints", hh);
+        g_internal_heights = uint32_t(hh & 0xFFFF) | (540u << 16);
+      }
       RGPU_INFO("Internal heights: handheld {}x{}, docked {}x{}", RenderScale{RenderScale::kHandheldCode}.Size(1280),
                 hh, RenderScale{RenderScale::kDockedCode}.Size(1280), dh);
       return Heights{hh, dh, {dynamic[0], dynamic[1]}};

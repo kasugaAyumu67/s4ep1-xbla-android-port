@@ -51,20 +51,38 @@ AThermalManager* ThermalManager() {
 // S4ep1-nx: the phone's heat next to the game's frame rate, so a slow stretch can be matched with a hot one.
 // Status: 0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown. Headroom: 1.0 is the
 // throttling line; NaN when the phone does not report it (it needs API 31).
-void LogThermal() {
+
+// S4ep1-nx: dynamic resolution adjustment based on thermal status.
+// When the phone is hot, reduce the dynamic resolution sensitivity so the GPU doesn't
+// have to work as hard, preventing thermal throttling.
+int ThermalAdjustmentFactor() {
   AThermalManager* manager = ThermalManager();
-  if (!manager) return;
+  if (!manager) return 1;  // Normal operation if no thermal manager
+
   static const char* const kStatus[] = {"none", "light", "moderate", "severe", "critical", "emergency", "shutdown"};
   const int status = AThermal_getCurrentThermalStatus(manager);
-  float headroom = NAN;
-#if __ANDROID_API__ >= 31
-  headroom = AThermal_getThermalHeadroom(manager, 10);
-#endif
-  REXLOG_INFO("[thermal] status {} ({}), headroom {}", status,
-              status >= 0 && status <= 6 ? kStatus[status] : "?",
-              std::isnan(headroom) ? std::string("n/a") : fmt::format("{:.2f}", headroom));
+
+  // Return a factor that adjusts the dynamic resolution GPU threshold
+  // Higher factor = less sensitive = higher effective GPU ms budget
+  switch (status) {
+    case 0:  // none
+      return 1;  // No adjustment
+    case 1:  // light
+      return 0.95f;  // Slightly more aggressive
+    case 2:  // moderate
+      return 0.90f;  // Moderately more aggressive
+    case 3:  // severe
+      return 0.80f;  // Significantly less GPU load
+    case 4:  // critical
+      return 0.70f;  // Very conservative - prioritize stability
+    case 5:  // emergency
+      return 0.50f;  // Maximum preservation - minimal GPU work
+    case 6:  // shutdown
+      return 0.25f;  // Extreme - just try to keep running
+    default:
+      return 1;
+  }
 }
-#endif
 
 // S4ep1-nx: the game's own rate, in the log every 5 s whether the counter is shown or not. The presenter's count
 // includes UI repaints (dialogs repaint while active), so it is not the game's frame rate.

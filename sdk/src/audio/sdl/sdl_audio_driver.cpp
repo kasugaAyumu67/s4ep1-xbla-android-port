@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -51,6 +52,13 @@ REXCVAR_DEFINE_BOOL(audio_android_low_latency, false, "Audio",
                     "Android: SDL's AAudio low-latency mode. Off = normal mode with a bigger buffer (fewer gaps, "
                     "about 20 to 40 ms more delay). On = SDL's default.");
 #endif
+// S4ep1-nx: the queue depth the driver keeps ready. Each frame the device takes releases one permit for the worker to make
+// one more; without this, after a gap the queue never refills (the release only replaces the frame just played), so the
+// next jitter in the game's audio becomes another gap. Android: 3 frames (about 16 ms). 0 = the old behaviour (one release
+// per frame played, no top-up), used on the other platforms.
+REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 3 : 0, "Audio",
+                     "Frames the driver keeps queued ahead of the device, topped up after a gap (0 = off, one release per "
+                     "frame played).");
 REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",
                     "Diagnostic: a thread requests a game frame every 5.333 ms (like the pump of the "
                     "Switch driver) and SDL stops releasing the semaphore on consumption");
@@ -64,6 +72,28 @@ REXCVAR_DEFINE_INT32(audio_dump_output_from_s, 0, "Audio",
 namespace rex::audio::sdl {
 
 namespace {
+
+// Permits the driver has released to the worker that it has not yet turned into queued frames (released minus frames
+// submitted). The semaphore's own count is not readable, so this is the driver's estimate.
+std::atomic<int32_t> g_permits{0};
+uint64_t g_topped_up = 0;  // permits released beyond the one per frame played, per 10 s window
+
+// Releases the permits for `consumed` frames played (0 or 1), plus those needed to bring the queue back to the target
+// depth. Returns the number released.
+int32_t ReleaseWithTopUp(rex::thread::Semaphore* semaphore, size_t queued, int32_t consumed) {
+  const int32_t target = REXCVAR_GET(audio_target_depth);
+  const int32_t permits = g_permits.load(std::memory_order_relaxed);
+  const int32_t deficit = target - int32_t(queued) - permits;
+  const int32_t want = consumed + std::max<int32_t>(0, deficit);
+  int32_t released = 0;
+  for (int32_t i = 0; i < want; ++i) {
+    if (!semaphore->Release(1, nullptr)) break;  // the semaphore is full: the queue is at its maximum
+    ++released;
+  }
+  g_permits.fetch_add(released, std::memory_order_relaxed);
+  g_topped_up += uint64_t(std::max<int32_t>(0, released - consumed));
+  return released;
+}
 
 // Diagnostic audio_dump_output_s and the silence report: only SDL's audio thread uses them.
 struct DumpOutput {
@@ -154,6 +184,9 @@ void CountFrame(bool silence) {
     const auto& w = device_window;
     REXAPU_INFO("[audio] SDL in 10 s: {} frames with data and {} of silence from missing frames", frames_with_data,
                 frames_of_silence);
+    REXAPU_INFO("[audio] target depth {}: {} permits released beyond one per frame played in 10 s",
+                REXCVAR_GET(audio_target_depth), g_topped_up);
+    g_topped_up = 0;
     if (w.callbacks && w.channels) {
       // bytes -> milliseconds at 48 kHz, 4 bytes a sample, the device's channel count.
       const double ms_per_byte = 1000.0 / (48000.0 * 4.0 * w.channels);
@@ -328,6 +361,7 @@ void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
     sdl_submit_count++;
   }
 
+  g_permits.fetch_sub(1, std::memory_order_relaxed);
   {
     std::unique_lock<std::mutex> guard(frames_mutex_);
     frames_queued_.push(output_frame);
@@ -467,6 +501,9 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
       }
       RecordOutput(data, len, driver->sdl_device_channels_);
       CountFrame(true);
+      if (!driver->active_pump_.load(std::memory_order_relaxed)) {
+        ReleaseWithTopUp(driver->semaphore_, 0, 0);
+      }
       additional_amount -= len;
     } else {
       auto buffer = driver->frames_queued_.front();
@@ -498,8 +535,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
       driver->frames_unused_.push(buffer);
 
       if (!driver->active_pump_.load(std::memory_order_relaxed)) {
-        auto ret = driver->semaphore_->Release(1, nullptr);
-        assert_true(ret);
+        ReleaseWithTopUp(driver->semaphore_, driver->frames_queued_.size(), 1);
       }
       additional_amount -= len;
     }

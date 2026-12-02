@@ -2,6 +2,22 @@
 
 Newest first.
 
+## 2026-12-02 (late night): audio queue top-up (first real change of this round)
+
+Why: after any gap the driver released one permit per frame played, which only replaced the frame just played. The queue
+therefore never refilled to the level of the prefill; the log showed the queue at 0 to 8 with a constant 12 percent
+silence. The prefill of step 1 only helps at start.
+
+Change (sdk/src/audio/sdl/sdl_audio_driver.cpp): the driver counts the permits it has released and not yet turned into
+frames (g_permits). Each callback releases one permit per frame played, plus the deficit to audio_target_depth
+(Android default 3 frames, about 16 ms; 0 elsewhere, which is the old behaviour). Silence also tops the queue up. Log:
+"[audio] target depth N: M permits released beyond one per frame played in 10 s".
+
+Test plan: the queue minimum in "[audio] device" lines should stay at 3 or more after the start. Silence should fall
+if the game makes audio faster than the device plays it on average. If the silence stays at about 12 percent, the
+producer is slower than real time, and the producer measurement ("[audio] producer 10 s") decides the next step.
+Checked: a host harness of the top-up function (target reached, semaphore limit respected, target 0 unchanged).
+
 ## 2026-12-02 (night): measurement for the frame rhythm (step A), log only
 
 Added (no behaviour change):

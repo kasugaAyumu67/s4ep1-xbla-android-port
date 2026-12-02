@@ -2,6 +2,57 @@
 
 Newest first.
 
+## 2026-12-02 (later): ultrawide, the screen-size constants and the load sites in default.xex
+
+- sonic4.toml not showing for the player: the phone still had the build from before the change. The file only appears
+  once an APK with the new code runs (ReXApp writes DefaultConfigFile() when config_path is missing). The log and the
+  shaders folder already appear in the same external folder, so the new file should land next to them.
+- Screen size in the guest code (image base 0x82000000, from the decrypted default.xex):
+  - the constant table at 0x820940C0 holds 1280 at 0x82094358, 720 at 0x82094220, 1/1280 at 0x82094AEC, 1/720 at
+    0x82094AF0 (the 16/9 float at 0x82094AE8 has no direct load found yet);
+  - sub_82488CA0 (the code after the pacer call sub_82488B10) loads 1280 and 720 and stores them into the rectangle
+    global 0x824F1378 (width at +8, height at +0xC, flag at +0x10), then normalizes with 1/1280 and 1/720 (0x82488E00 to
+    0x82488E28). This looks like the viewport and the 2D layout space;
+  - 0x82161D4C loads 720 and 1280 into a rectangle at r25 (+0xC and +8), flag +0x10 = 1, then calls 0x82164AE8.
+- 4:3 at 0x82000778 is loaded at 0x821D9DDC, 0x821D9F1C and 0x821D9FD8 (not yet read; may be a camera aspect).
+- The kernel export VdQueryVideoMode is ordinal 0x1CA. Not yet confirmed whether the game imports it: the XEX import
+  table parse in this session did not give a clean list. If it does, the game's screen size follows the video mode
+  cvars, and the presenter's aspect (display_aspect_ratio) follows the same mode. That is the path the Jim port uses
+  (ewj/src/settings.cpp, PinGuestVideoMode).
+- Other ports checked: Jim (video mode cvars, letterbox fix: the presenter fits the guest mode's aspect, so a wider
+  mode without a wider render would stretch); Renut widescreen.cpp (Nuts&Bolts addresses, the approach: guest screen
+  width changed, pools resized, Hor+ projection); LoS1-nx (same XDK 11626, its D3D map is upstream and not in this
+  repo). None of them gives Sonic 4's projection directly.
+- Needed before any change: confirm the projection setter (4:3 loads at 0x821D9DDC), whether the 1280 and 720 loads
+  are the backbuffer or only the 2D layout, and whether VdQueryVideoMode is imported. Only then widen the guest
+  constants and the video mode together, so the presenter and the render match. Verify with a CI build and the device.
+
+## 2026-12-02 (late): sonic4.toml on Android moves to the external folder; ultrawide, first look at default.xex
+
+- Why sonic4.toml never showed up: on Android the config was read from the app's internal folder
+  (InternalStorage() / sonic4.toml, /data/data/com.s4ep1.nx/files), which adb push and file managers cannot reach, and
+  nothing wrote a default file. The log had already gone to the external folder (LogFolder()).
+- Change (Android only, app/src/android/s4_app_android.cpp): config_path and the port menu use LogFolder() / sonic4.toml.
+  A config in the old place is copied once if the new one does not exist. DefaultConfigFile() writes a commented
+  sonic4.toml on first start, so the file exists to edit. Not compiled; the host has no Android headers.
+- Where it is on the phone: the app's external folder (normally /storage/emulated/0/Android/data/com.s4ep1.nx/files/).
+  On Android 11 and later a file manager does not browse Android/data; adb can push there:
+  adb push sonic4.toml /storage/emulated/0/Android/data/com.s4ep1.nx/files/sonic4.toml
+
+Ultrawide (not done; first analysis):
+- The presenter fits the 16:9 guest image to the surface's height and pillarboxes it on 2772x1280 (about 2276 px of
+  image, about 248 px of bar on each side). A presenter-only change can only stretch, crop, or blur, so the wider view
+  has to come from the game (projection, and the 2D layout that is positioned in a 1280x720 space).
+- The repo's widescreen.cpp is Nuts&Bolts code on Renut (addresses of that game) and is not built for Android. It does
+  not apply to Sonic 4.
+- default.xex (SHA-256 0a2525018d...) unpacked with tools/xex_unpack.py (image base 0x82000000, 0x5D0000 bytes).
+  Float constants found in the image: 16/9 at 0x82094AE8, 1/1280 at 0x82094AEC, 1/720 at 0x82094AF0, 1280 and 720 at
+  0x82094358 and 0x82094220, and 1280/720 at 0x8200076C/0x82000770. Not yet found: the code that loads these (no lfs with
+  displacement 0x4AE8 on that page; the 0x82014AE8 references are pointer tables).
+- Next: find the loads through the table pointers, then the D3D9 SetVertexShaderConstantF calls that carry the
+  projection. Only the 3D projection should widen (Hor+). The 2D sprites use the 1280x720 space and need their own
+  anchoring. Verification needs a CI build and the device.
+
 ## 2026-12-02 (night): audio dump on Android goes to a writable folder
 
 - Recording of the user (Screenrecorder-2026-12-02-16-44-05-538.mp4, cap-on build, FPS overlay 49.8): the device audio

@@ -97,6 +97,12 @@ class S4App : public rex::ReXApp {
  protected:
   std::string_view BuiltInConfig() const override { return kAndroidBuiltInConfig; }
 
+  // Written to the external folder on the first start if there is no sonic4.toml yet, so the player has a file to edit.
+  // The built-in defaults still apply under it; this file only holds a comment.
+  std::string_view DefaultConfigFile() const override {
+    return "# Sonic 4 (Android). Settings here override the built-in defaults. Delete a line to get its default back.\n";
+  }
+
   // The stored shaders are compiled at start-up, with the "Compiling shaders" screen (s4_prewarm_dialog.cpp).
   bool ShaderPrewarmOnThread() const override { return true; }
 
@@ -106,7 +112,7 @@ class S4App : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     s4::prewarm::Register(drawer);
     s4::fps::Register(drawer);
-    s4::RegisterMenu(drawer, InternalStorage() / "sonic4.toml", [](bool on) { s4::fps::SetShown(on); }, [this] {
+    s4::RegisterMenu(drawer, LogFolder() / "sonic4.toml", [](bool on) { s4::fps::SetShown(on); }, [this] {
       if (window() && window()->GetPresenter()) window()->GetPresenter()->RequestSwapchainRecreateFromUIThread();
     });
     s4::touch::Register(window(), drawer, immediate_drawer());
@@ -122,10 +128,17 @@ class S4App : public rex::ReXApp {
     paths.update_data_root = internal / "update";
     paths.cache_root = internal / "cache";
     paths.metadata_root = internal / "metadata";
-    paths.config_path = internal / "sonic4.toml";
+    // The config lives in the external folder with the log, not in the internal one: the internal folder cannot be
+    // reached by adb push or a file manager, so sonic4.toml never showed up for the player. A config from the old
+    // place is copied over once, so nothing set there is lost.
+    const std::filesystem::path external = LogFolder();
+    paths.config_path = external / "sonic4.toml";
+    std::error_code ec;
+    if (!std::filesystem::exists(paths.config_path, ec) && std::filesystem::exists(internal / "sonic4.toml", ec)) {
+      std::filesystem::copy_file(internal / "sonic4.toml", paths.config_path, ec);
+    }
     // The phone's file manager can reach the external folder, not the app's internal one: the shipped shaders are read
     // from <external>/shipped_shaders, and the cache is exported to <external>/shaders_export at each start.
-    const std::filesystem::path external = LogFolder();
     CopyShippedShaders(external / "shipped_shaders", paths.cache_root);
     ExportShaderCache(paths.cache_root, external / "shaders_export");
   }

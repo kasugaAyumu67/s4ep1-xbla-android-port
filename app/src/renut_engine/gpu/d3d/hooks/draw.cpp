@@ -892,6 +892,8 @@ BANJO_RENUT_HOOK_RAW(sub_8249E2F8) {
   const bool s4_hold = REXCVAR_GET(s4_pacer_fix) && s4_since > (s4_last_woke ? 1u : 0u);
   s4_entries_at_last = s4_entries;
   const u32 obj = load_u32(0x82586118);
+  if (obj == 0)
+    s4::g_present_no_obj.fetch_add(1, std::memory_order_relaxed);
   s4_last_woke = obj && !s4_hold;
   if (obj && s4_hold) {
     s4::g_present_skips.fetch_add(1, std::memory_order_relaxed);

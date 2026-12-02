@@ -21,6 +21,18 @@ Newest first.
   frames", should be fewer or gone. If they are still there with the mode off, the underflows come from the guest's
   audio production (our queue ran dry), not from the device buffer. Compare with the audio_dump_output_s dump.
 
+- The game's log now measures the device side itself, in the same 10 s "[audio]" line as before (sonic4.log):
+  "[audio] device: N callbacks; request A-B bytes (X-Y ms of audio); longest gap between callbacks G ms; game queue
+  C-D frames (low-latency on|off)".
+  - Why: SDL's own underflow message ("Audio playback underflow, missed N frames", SDL_aaudio.c) is compiled out
+    (LOGI is #if 0 in this SDL), so no SDL log shows an underflow. A gap between device callbacks is the same event
+    seen from our side.
+  - Request size: the bytes the device asks for per callback. With low-latency on it should be a few ms, with it off
+    more. That shows whether the hint took effect, without reading the logcat.
+  - Game queue: the guest frames queued when the device asks for audio. Near 0 means the game is behind.
+  - Reading it: a longest gap above about 10 ms, or a game queue that reaches 0, with frames of silence in the same
+    window, is a gap the player hears. No gaps with the mode off means the change worked.
+
 Not changed (candidates for later, each needs its own test):
 - audio_maxqframes 8 to 16 or 32: more queue, more lag. Only if the mode change does not stop the gaps.
 - The audio worker thread runs at normal priority on Android (the Switch raises it, audio_diag_critical_priority only

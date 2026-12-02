@@ -76,6 +76,20 @@ uint64_t frames_with_data = 0;
 uint64_t frames_of_silence = 0;
 std::chrono::steady_clock::time_point last_report_output{};
 
+// Device-side statistics for the 10 s line (S4ep1-nx): the gap between two device callbacks is how late the device
+// was served (a gap is an underflow on the device side, which SDL's own underflow message does not show: it is
+// compiled out in SDL's AAudio backend), the bytes each callback asks for is the device buffer (a few ms in the
+// low-latency mode, tens in the normal one), and the guest queue depth shows how far the game is ahead.
+struct DeviceWindow {
+  uint64_t callbacks = 0;
+  uint32_t channels = 0;
+  int64_t min_request = INT64_MAX, max_request = 0;
+  int64_t max_gap_us = 0;
+  size_t min_queue = SIZE_MAX, max_queue = 0;
+  std::chrono::steady_clock::time_point last_callback{};
+};
+DeviceWindow device_window;
+
 // Where the dump goes. On Android the executable folder is /system/bin (read-only), so the dump would never be
 // written; there it goes to the app's external storage (the same folder as the log), or the internal storage.
 std::filesystem::path DumpFolder() {
@@ -137,9 +151,24 @@ void CountFrame(bool silence) {
     return;
   }
   if (last_report_output.time_since_epoch().count() != 0) {
-    REXAPU_INFO("[audio] SDL in 10 s: {} frames with data and {} of silence from missing frames",
-                frames_with_data, frames_of_silence);
+    const auto& w = device_window;
+    REXAPU_INFO("[audio] SDL in 10 s: {} frames with data and {} of silence from missing frames", frames_with_data,
+                frames_of_silence);
+    if (w.callbacks && w.channels) {
+      // bytes -> milliseconds at 48 kHz, 4 bytes a sample, the device's channel count.
+      const double ms_per_byte = 1000.0 / (48000.0 * 4.0 * w.channels);
+      REXAPU_INFO("[audio] device: {} callbacks; request {}-{} bytes ({:.1f}-{:.1f} ms of audio); longest gap between "
+                  "callbacks {:.2f} ms; game queue {}-{} frames (low-latency {})",
+                  w.callbacks, w.min_request, w.max_request, w.min_request * ms_per_byte,
+                  w.max_request * ms_per_byte, double(w.max_gap_us) / 1000.0, w.min_queue, w.max_queue,
+#if REX_PLATFORM_ANDROID
+                  REXCVAR_GET(audio_android_low_latency) ? "on" : "off");
+#else
+                  "n/a");
+#endif
+    }
   }
+  device_window = DeviceWindow{};
   frames_with_data = 0;
   frames_of_silence = 0;
   last_report_output = now;
@@ -347,6 +376,27 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
     return;
   }
   // Snapshot once. A change mid-callback would split the frame across two mixes.
+  {
+    // Device-side statistics for the 10 s line (see DeviceWindow). The callback runs on SDL's audio thread only.
+    const auto now = std::chrono::steady_clock::now();
+    DeviceWindow& w = device_window;
+    w.callbacks++;
+    w.channels = driver->sdl_device_channels_;
+    w.min_request = std::min<int64_t>(w.min_request, additional_amount);
+    w.max_request = std::max<int64_t>(w.max_request, additional_amount);
+    if (w.last_callback.time_since_epoch().count() != 0) {
+      const int64_t gap_us = std::chrono::duration_cast<std::chrono::microseconds>(now - w.last_callback).count();
+      w.max_gap_us = std::max(w.max_gap_us, gap_us);
+    }
+    w.last_callback = now;
+    size_t depth;
+    {
+      std::unique_lock<std::mutex> guard(driver->frames_mutex_);
+      depth = driver->frames_queued_.size();
+    }
+    w.min_queue = std::min(w.min_queue, depth);
+    w.max_queue = std::max(w.max_queue, depth);
+  }
   const StereoFold fold = GetStereoFold();
   const SurroundMix mix = GetSurroundMix();
   const float gain = GetOutputGain();

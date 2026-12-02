@@ -73,7 +73,16 @@ REXCVAR_DEFINE_BOOL(vulkan_submit_on_primary_buffer_end, true, "GPU/Vulkan",
                     "Submit command buffer when PM4 primary buffer ends")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
-REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, true, "GPU/Vulkan",
+// S4ep1-nx (Android): classic VkRenderPass by default. The Sonic 4 Android port (GustavoCaruzoGoncalves, Exp-011) measured
+// record time per frame drop from about 5.5 ms to 1.45 ms with render passes instead of dynamic rendering, and keeps
+// dynamic rendering off on Android. Measured on Adreno; Mali is untested with this setting. Set
+// vulkan_dynamic_rendering = true to get the previous behaviour.
+#if REX_PLATFORM_ANDROID
+#define REX_VULKAN_DYNAMIC_RENDERING_DEFAULT false
+#else
+#define REX_VULKAN_DYNAMIC_RENDERING_DEFAULT true
+#endif
+REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, REX_VULKAN_DYNAMIC_RENDERING_DEFAULT, "GPU/Vulkan",
                     "Use VK_KHR_dynamic_rendering for Vulkan GPU emulation when supported by the "
                     "device (falls back to render passes otherwise)")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);

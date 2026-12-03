@@ -86,8 +86,18 @@ bool S4AAudioDriver::OpenStream() {
     return false;
   }
 
-  REXLOG_INFO("[aaudio] stream started: {} Hz, 2 ch float, device buffer {} frames, performance {}", kSampleRate,
-              AAudioStream_getBufferSizeInFrames(stream_), low_latency ? "low latency" : "normal");
+  // The rate and channels AAudio actually gave, not the ones asked for. The game's blocks are 48 kHz, 6 channels folded
+  // to 2: if the stream runs at another rate, every sound plays at the wrong speed and pitch.
+  const int32_t got_rate = AAudioStream_getSampleRate(stream_);
+  const int32_t got_channels = AAudioStream_getChannelCount(stream_);
+  REXLOG_INFO("[aaudio] stream started: asked {} Hz / {} ch, got {} Hz / {} ch, device buffer {} frames, performance {}",
+              kSampleRate, kOutChannels, got_rate, got_channels, AAudioStream_getBufferSizeInFrames(stream_),
+              low_latency ? "low latency" : "normal");
+  if (got_rate != int32_t(kSampleRate) || got_channels != int32_t(kOutChannels)) {
+    REXLOG_WARN("[aaudio] the stream did not open as asked ({} Hz, 2 ch): if the rate or channels differ, the sound "
+                "may play at the wrong speed; check the got values above",
+                kSampleRate);
+  }
   return true;
 }
 

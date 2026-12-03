@@ -136,6 +136,15 @@ REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_mailbox, REX_VULKAN_ALLOW_MAILBOX_
 REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_fifo_relaxed, true, "UI/Vulkan",
                     "Allow FIFO relaxed present mode");
 
+// S4ep1-nx (Android): the swapchain acquire waits at most this many milliseconds, then the paint is skipped and tried
+// again on the next tick. 0 = wait forever (the old behaviour, used on the other platforms). Before this, the acquire
+// used UINT64_MAX on every platform: a surface that stopped handing back images blocked the UI thread for good. The
+// ShiftGlue ReXGlue fork bounds the same wait (vkAcquireNextImageKHR, about 50 ms). Only the semaphore path is bounded:
+// on the CPU fence path a timed-out fence would stay in use by the next acquire, so that path keeps waiting.
+REXCVAR_DEFINE_INT32(vulkan_acquire_timeout_ms, REX_PLATFORM_ANDROID ? 50 : 0, "UI/Vulkan",
+                     "Longest wait for a swapchain image before the paint is skipped, in ms (0 = wait forever). "
+                     "Android: 50.");
+
 // S4ep1-nx (Android phase 1): on for Android too, so the per-stage presenter breakdown is logged every 600 frames.
 #if REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
 #define REX_PRESENT_PAINTED_DEFAULT_PROFILE true
@@ -233,6 +242,15 @@ REXCVAR_DEFINE_BOOL(present_sealed_lazy_refresh, REX_PRESENT_SEALED_LAZY_DEFAULT
 REXCVAR_DEFINE_BOOL(present_rhythm_stats, REX_PLATFORM_ANDROID ? true : false, "UI/Presenter",
                     "Log the interval between presents (all paints) and between new game images, in buckets of ms, "
                     "every 10 s. Log only.");
+
+// S4ep1-nx (2026-12-03): the final pass samples the game image with a linear filter, which is what blurs the picture
+// when 1280x720 is stretched to a phone screen. On: nearest-neighbour sampling, so every game pixel stays a sharp
+// block. Android default on. Off = the linear filter, as before. (Nearest is not an integer scale here, so some
+// pixels come out one screen pixel wider than others.)
+REXCVAR_DEFINE_BOOL(present_sharp_pixels, REX_PLATFORM_ANDROID ? true : false, "UI/Presenter",
+                    "Sample the game image with nearest-neighbour filtering in the final present pass (sharp, no "
+                    "blur). Off = linear filtering. Requires a restart")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 namespace rex {
 namespace ui {
@@ -2178,6 +2196,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   }
   uint32_t swapchain_image_index;
   VkResult acquire_result = VK_SUCCESS;
+  // S4ep1-nx: the bound of the acquire wait (see vulkan_acquire_timeout_ms); 0 is the old unbounded wait.
+  const int32_t acquire_timeout_ms = REXCVAR_GET(vulkan_acquire_timeout_ms);
   if (paint_context_.early_valid && !acquisition_in_cpu) {
     // It was already requested when presenting the previous frame and it was ready. Zero wait.
     swapchain_image_index = paint_context_.early_image;
@@ -2186,14 +2206,29 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
     ++paint_context_.early_hits;
   } else {
     ++paint_context_.early_failures;
+    // S4ep1-nx: bounded on the semaphore path only (see vulkan_acquire_timeout_ms).
+    const uint64_t acquire_timeout_ns =
+        (!acquisition_in_cpu && acquire_timeout_ms > 0) ? uint64_t(acquire_timeout_ms) * 1000000u : UINT64_MAX;
     acquire_result = dfn.vkAcquireNextImageKHR(
-        device, paint_context_.swapchain, UINT64_MAX, acquisition_in_cpu ? VK_NULL_HANDLE : acquire_semaphore,
+        device, paint_context_.swapchain, acquire_timeout_ns,
+        acquisition_in_cpu ? VK_NULL_HANDLE : acquire_semaphore,
         acquisition_in_cpu ? acquire_fence : VK_NULL_HANDLE, &swapchain_image_index);
   }
   switch (acquire_result) {
     case VK_SUCCESS:
     case VK_SUBOPTIMAL_KHR:
       break;
+    case VK_TIMEOUT:
+    case VK_NOT_READY: {
+      // The bounded wait ran out. Nothing was acquired and the semaphore was not signalled, and the guest output
+      // mailbox has not been consumed yet, so the next paint takes the same frame.
+      static uint32_t acquire_timeouts = 0;
+      if (acquire_timeouts++ % 60 == 0) {
+        REXLOG_INFO("VulkanPresenter: no swapchain image within {} ms, paint skipped ({} skips so far)",
+                    acquire_timeout_ms, acquire_timeouts);
+      }
+      return PaintResult::kNotPresented;
+    }
     case VK_ERROR_DEVICE_LOST:
       REXLOG_ERROR(
           "VulkanPresenter: Failed to acquire the swapchain image as the "
@@ -3000,13 +3035,15 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
   guest_output_image_sampler_bindings[0].descriptorCount = 1;
   guest_output_image_sampler_bindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
   guest_output_image_sampler_bindings[0].pImmutableSamplers = nullptr;
-  const VkSampler sampler_linear_clamp =
-      ui_samplers_->samplers()[UISamplers::kSamplerIndexLinearClampToEdge];
+  // present_sharp_pixels picks the nearest-neighbour clamp sampler; otherwise the linear one, as before.
+  const VkSampler sampler_guest_output =
+      ui_samplers_->samplers()[REXCVAR_GET(present_sharp_pixels) ? UISamplers::kSamplerIndexNearestClampToEdge
+                                                                 : UISamplers::kSamplerIndexLinearClampToEdge];
   guest_output_image_sampler_bindings[1].binding = 1;
   guest_output_image_sampler_bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   guest_output_image_sampler_bindings[1].descriptorCount = 1;
   guest_output_image_sampler_bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-  guest_output_image_sampler_bindings[1].pImmutableSamplers = &sampler_linear_clamp;
+  guest_output_image_sampler_bindings[1].pImmutableSamplers = &sampler_guest_output;
   VkDescriptorSetLayoutCreateInfo guest_output_paint_image_descriptor_set_layout_create_info;
   guest_output_paint_image_descriptor_set_layout_create_info.sType =
       VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;

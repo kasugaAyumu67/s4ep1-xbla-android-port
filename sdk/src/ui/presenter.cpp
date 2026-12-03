@@ -111,11 +111,12 @@ REXCVAR_DEFINE_BOOL(present_thread_no_discards, true, "UI/Presenter",
                     "is tight, it slows the game to its pace, which is STEADY. With false it goes back to "
                     "the build 113 behavior: higher nominal FPS and far more stuttering");
 
-REXCVAR_DEFINE_INT32(ui_paint_min_interval_us, 8000, "UI/Presenter",
+REXCVAR_DEFINE_INT32(ui_paint_min_interval_us, REX_PLATFORM_ANDROID ? 16667 : 8000, "UI/Presenter",
                      "Android: the least time between two paints on the UI thread, in microseconds. Every guest "
                      "output refresh asks for a paint, and without a limit the UI thread painted about 290 times a "
-                     "second on a 120 Hz phone, mostly repeated frames that kept the GPU queue busy. 8000 = at most "
-                     "125 paints a second; 0 = no limit (as before)");
+                     "second on a 120 Hz phone, mostly repeated frames that kept the GPU queue busy. 16667 = at most "
+                     "60 paints a second (S4ep1-nx 2026-12-03: was 8000 = 125 a second; the 2026-12-01 log counted about "
+                     "120 paints a second before any limit); 0 = no limit (as before)");
 
 REXCVAR_DEFINE_INT32(present_thread_wait_max_ms, 50, "UI/Presenter",
                      "Maximum time of that wait, in ms. It is a safety net in case the "

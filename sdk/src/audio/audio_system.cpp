@@ -38,7 +38,7 @@
 #endif
 
 REXCVAR_DEFINE_INT32(
-    audio_maxqframes, REX_PLATFORM_ANDROID ? 16 : 8, "Audio",
+    audio_maxqframes, REX_PLATFORM_ANDROID ? 32 : 8, "Audio",
     "Max buffered audio frames (range 4-64). Lower reduces latency but may cause stuttering.");
 // S4ep1-nx (Android): the game's audio frames are made only when the device takes one, so the queue starts empty and
 // the device gets a gap whenever the worker wakes late. Frames made ahead at start (the semaphore's first count), up to

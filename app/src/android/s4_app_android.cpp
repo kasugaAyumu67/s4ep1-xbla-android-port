@@ -16,6 +16,9 @@
 #include "android/s4_prewarm_dialog.h"
 
 #include <filesystem>
+#include <vector>
+#include <string>
+#include <fstream>
 #include <mutex>
 #include <system_error>
 
@@ -174,23 +177,48 @@ class S4App : public rex::ReXApp {
 
   // The stored shaders the game wrote last session, copied out to the external folder (the start of this session
   // copies what the last one left; the files are read by the game only from the internal cache).
+  // S4ep1-nx (2026-12-03): what the export found, written to <external>/shaders_status.txt at every start. The log
+  // line of this function can be lost (it runs before the log sink is installed), and a missing folder had no
+  // explanation. The file says whether the folder existed, how many files were copied, and what failed.
   static void ExportShaderCache(const std::filesystem::path& cache_root, const std::filesystem::path& out) {
     const std::filesystem::path src_dir = cache_root / "shaders" / "shareable";
+    const std::filesystem::path status_path = out.parent_path() / "shaders_status.txt";
     std::error_code ec;
-    if (!std::filesystem::is_directory(src_dir, ec)) {
+    const bool src_exists = std::filesystem::is_directory(src_dir, ec);
+    std::vector<std::string> lines;
+    lines.push_back("internal shareable folder: " + std::string(src_exists ? "found" : "not found (first run, or data cleared)"));
+    if (!src_exists) {
       REXLOG_INFO("[shaders] no stored shaders yet in {}", src_dir.string());
+      WriteStatus(status_path, lines, "export: nothing to copy this start");
       return;
     }
     std::filesystem::create_directories(out, ec);
+    int copied = 0, failed = 0;
+    uint64_t bytes = 0;
     for (const auto& entry : std::filesystem::directory_iterator(src_dir, ec)) {
       if (!entry.is_regular_file(ec)) continue;
       const std::filesystem::path dst = out / entry.path().filename();
-      std::filesystem::copy_file(entry.path(), dst, std::filesystem::copy_options::overwrite_existing, ec);
-      if (!ec) {
-        REXLOG_INFO("[shaders] exported {} ({} bytes) to {}", entry.path().filename().string(),
-                    std::filesystem::file_size(entry.path(), ec), out.string());
+      const auto size = std::filesystem::file_size(entry.path(), ec);
+      std::error_code copy_ec;
+      std::filesystem::copy_file(entry.path(), dst, std::filesystem::copy_options::overwrite_existing, copy_ec);
+      if (copy_ec) {
+        failed++;
+        lines.push_back("failed: " + entry.path().filename().string() + ": " + copy_ec.message());
+        continue;
       }
+      copied++;
+      bytes += size;
+      lines.push_back("copied: " + entry.path().filename().string() + " (" + std::to_string(size) + " bytes)");
     }
+    lines.insert(lines.begin() + 1, "files copied: " + std::to_string(copied) + " (" + std::to_string(bytes) + " bytes), failed: " + std::to_string(failed));
+    WriteStatus(status_path, lines, "export: done");
+  }
+
+  static void WriteStatus(const std::filesystem::path& path, const std::vector<std::string>& lines, const char* summary) {
+    std::ofstream file(path, std::ios::trunc);
+    if (!file) return;
+    file << summary << "\n";
+    for (const auto& line : lines) file << line << "\n";
   }
 
   // The log goes to the app's external folder (Android/data/com.s4ep1.nx/files), so it can be read with the phone's

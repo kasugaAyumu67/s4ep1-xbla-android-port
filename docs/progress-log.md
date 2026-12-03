@@ -2,6 +2,39 @@
 
 Newest first.
 
+## 2026-12-03 (shader folder appears sometimes): two status files so the cause can be read on the phone; NOT built or run
+
+Report: the shader folder shows in the game's data folder sometimes, and not other times.
+
+What makes the folder appear (code, not measured):
+- The export (s4_app_android.cpp, ExportShaderCache) runs at every start. It copies the internal
+  cache/shaders/shareable folder to <external>/shaders_export. That folder is created by the game when it boots, which
+  is after the export. So the first start after an install exports nothing; the folder shows from the second start, and
+  only if the previous session had created the internal folder.
+- The storage files are opened "a+b" at boot and written during play; they are flushed (fflush) at some points and
+  closed at shutdown. A session that ends without a clean shutdown (the 2026-12-02 log ends with no shutdown lines,
+  right after "the swapchain or the surface has become outdated") can leave them short or missing.
+- A new APK signed with a different key cannot install over the old one: Android asks to uninstall first, and that
+  clears the app's data (the internal cache included). The next start is then a first start again.
+- The export's own log lines are printed before the log sink exists, so they may never appear. That is why the log
+  does not say what happened.
+
+Change (Android only; log files, no change to the game's behaviour):
+- app/src/android/s4_app_android.cpp: <external>/shaders_status.txt at every start: whether the internal shareable
+  folder was found, how many files were copied (and their bytes), and any failure per file.
+- android/app/src/main/java/com/s4ep1/nx/GameActivity.java: <external>/apk_status.txt at every start: the version code
+  and name, the first-install and last-update times, and a verdict: same install (data kept), or NEW install since the
+  last start (data cleared).
+
+How to read them on the phone (Android/data/com.s4ep1.nx/files/):
+- apk_status.txt says "NEW install" on the start where the folder was missing: the uninstall-and-install path.
+- shaders_status.txt says "internal shareable folder: not found" on a first start (expected), and "files copied: N"
+  when the folder shows. If "failed:" lines appear, the copy failed and the reason is in the line.
+- If the folder is missing on a start that is "same install", the storage was not written by the previous session
+  (an unclean exit, see above). The fix is then a flush on the surface-lost path, not a change to the copy.
+
+Not changed: the signing of the debug APK. If the CI keeps the key between builds, the install over the old one works;
+the apk_status line will show whether the install was kept.
 ## 2026-12-03 (device log sonic4.log, 20:31 to 20:33; shader storage into the APK)
 
 Log facts (the bottleneck lines are in it now):

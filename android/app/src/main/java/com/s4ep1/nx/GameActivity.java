@@ -14,6 +14,41 @@ public class GameActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         getWindow().setSustainedPerformanceMode(true);
         copyShippedShaders();
+        writeInstallStatus();
+    }
+
+    // S4ep1-nx (2026-12-03): <external files>/apk_status.txt at every start: the APK's version and when it was first
+    // installed. If the first-install time changes between starts, the app was uninstalled and installed again, and its
+    // data (the shader storage included) was cleared. An update keeps the first-install time.
+    private void writeInstallStatus() {
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            java.io.File folder = getExternalFilesDir(null);
+            java.io.File status = new java.io.File(folder, "apk_status.txt");
+            String previous = "";
+            if (status.exists()) {
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(status))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        if (line.startsWith("first install: ")) previous = line.substring("first install: ".length());
+                    }
+                }
+            }
+            String now = String.valueOf(info.firstInstallTime);
+            String verdict = previous.isEmpty() ? "first start with this status file"
+                    : (previous.equals(now) ? "same install as the last start (data kept)"
+                    : "NEW install since the last start (app data was cleared)");
+            try (java.io.FileWriter w = new java.io.FileWriter(status, false)) {
+                w.write(verdict + "\n");
+                w.write("version code: " + info.versionCode + "\n");
+                w.write("version name: " + info.versionName + "\n");
+                w.write("first install: " + now + "\n");
+                w.write("last update: " + info.lastUpdateTime + "\n");
+                w.write("written at: " + System.currentTimeMillis() + "\n");
+            }
+        } catch (Exception e) {
+            android.util.Log.w("s4ep1", "apk_status not written: " + e);
+        }
     }
 
     // S4ep1-nx (2026-12-03): the shipped shader storage in the APK's assets (scripts/fetch_shipped_shaders.sh) is copied

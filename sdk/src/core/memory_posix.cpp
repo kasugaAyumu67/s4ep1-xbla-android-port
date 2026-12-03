@@ -189,7 +189,7 @@ static bool FindEntryForAddress(void* address, LinuxMapEntry& out_entry) {
 }
 
 // Check if [base, base+length) is fully covered by existing mappings (no gaps)
-static bool IsRangeFullyMapped(void* base_address, size_t length) {
+[[maybe_unused]] static bool IsRangeFullyMapped(void* base_address, size_t length) {
   if (!base_address || length == 0)
     return false;
 
@@ -303,11 +303,12 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
   if (errno == EEXIST && base_address &&
       (allocation_type == AllocationType::kCommit ||
        allocation_type == AllocationType::kReserveCommit)) {
-    // Verify the entire range is mapped before using mprotect
-    if (IsRangeFullyMapped(base_address, length)) {
-      if (mprotect(base_address, length, static_cast<int>(prot_requested)) == 0) {
-        return base_address;
-      }
+    // S4ep1-nx (2026-12-03): mprotect first. It already fails with ENOMEM unless every page of the range is mapped, so
+    // checking first was redundant. The old check read and parsed all of /proc/self/maps on every commit (about 3,000
+    // lines in a Rayman Origins measurement), and the kernel builds that text with the mmap lock held: page faults on
+    // the other threads stalled at the world map and at level changes. Rayman Origins Recomp, Android fix 2.
+    if (mprotect(base_address, length, static_cast<int>(prot_requested)) == 0) {
+      return base_address;
     }
   }
 #endif

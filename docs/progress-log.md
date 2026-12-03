@@ -2,6 +2,86 @@
 
 Newest first.
 
+## 2026-12-03 (second pass): baseline from the 2026-12-02 log, memory commit, audio depth; NOT built or run
+
+Correction. The first entry of this day quoted "about 12 % silence" and "queue 0 to 8" as the old numbers. Those came
+from an older device log quoted in a code comment, not from the 2026-12-02 log. Measured over 227 windows of 10 s (46
+minutes, build 0.1.0-paso1, SDL audio):
+- Game-side silence (missing game frames): 0.00 % of frames; median 0 per window.
+- Device callbacks: about 234 gaps over 20 ms and about 132 over 40 ms per 10 s; longest gap between callbacks
+  median 64 ms, 133 ms in the first window, 684 ms once. The device asks for 16 to 20 ms per callback.
+- Game queue (SDL): median 5 frames, minimum 0 only in the first window.
+- Producer: 170 to 188 frames a second (187.5 needed), busy about 2 %, waiting for the device.
+- Presenter: 120 paints a second, 63 % of them repeats of the same guest frame.
+- Guest swaps: median 39 a second (range 22 to 60). Pacer step work 0.4 to 1.4 ms; the pacer wait is 12 to 13 ms.
+So the sound gaps are on the device side. The game-side silence counter does not see them. The game producer is not
+short of work, and the mutex in the old SDL callback is not what the log shows as the limit.
+
+Changes in this pass:
+- `sdk/src/core/memory_posix.cpp`: a commit on an existing reservation (EEXIST path) calls mprotect first. It no longer
+  reads and parses /proc/self/maps on every commit. Rayman Origins Recomp measured stalls at the world map and at level
+  changes from exactly this path (its Android fix 2). Our code had the same path.
+- `app/src/android/s4_aaudio_driver.cpp`: AAudio callbacks of 256 frames (one game block per callback), usage
+  AAUDIO_USAGE_GAME and content type music (Android docs: games should declare their usage so the system routes and
+  sizes the stream for a game). BioShock 1 Android uses 256-frame callback alignment too.
+- `sdk/src/audio/sdl/sdl_audio_driver.cpp` (`audio_target_depth`) and `sdk/src/audio/audio_system.cpp`
+  (`audio_maxqframes`): on Android the queue ahead is 12 blocks (about 64 ms, was 6 = 32 ms) and the semaphore
+  maximum is 16 (was 8). Aim: absorb device gaps of about 64 ms. Cost: about 32 ms more delay on the sound. A device
+  gap of 133 ms still empties the queue. Both are cvars, so the old values are one line each in sonic4.toml.
+- The UI paint cap (`ui_paint_min_interval_us` 16667) from the first pass is unchanged.
+
+Not changed, and why:
+- `sustainedPerformanceMode` (GameActivity.java): BioShock 1 Android removed it, saying it throttled clocks. Liberty
+  Recomp kept the same option and says it helps steadiness. There is no A/B on this device yet, so it stays on.
+- SDL_POLL_SENTINEL=0 (Rayman Origins Recomp, fix 4): the touch overlay needs a wakeup event first, or touch input waits
+  for the next SDL event. Not done without that change.
+- Presenting in the background (Rayman Origins Recomp, fix 5): needs a hook in the guest's Present path on Vulkan. Not
+  done.
+
+Not checked: none of this is compiled with the NDK or run on a device. The audio driver is checked by the harness in
+tests/audio (see its RUN.txt). The memory change is a 6-line edit in a file that needs the full SDK to compile.
+
+## 2026-12-03 (audio on AAudio, UI paint cap 60 Hz): code changed, NOT built or run on a device
+
+Asked: fix the broken and slow audio, raise FPS and performance on Android, and reuse what helps from the other
+recompiled ports sent in the same session (NFSMW Recompiled Mobile, Rayman Origins, The Simpsons Game, Earthworm Jim HD).
+
+What the code shows (read from the source, not measured on a phone):
+- The SDL audio driver takes `frames_mutex_` in its device callback and does the frame conversion inside that lock.
+  The game's audio worker takes the same mutex in `SubmitFrame`. Each time the game holds it, the device callback
+  waits, which is a gap in the sound. NFSMW Recompiled Mobile's AAudio driver names this as the classic cause of cuts.
+- The UI thread on Android paints at most every 8 ms (`ui_paint_min_interval_us = 8000`, 125 paints a second). The
+  2026-12-01 log counted about 120 a second, and the plan's repeated-frame counter exists to show how many of those
+  repeat the same guest frame. Each paint is about 8 ms of the presenter thread.
+
+Changes:
+- `app/src/android/s4_aaudio_driver.{h,cpp}` (new): AAudio output with a lock-free ring (one producer, the audio
+  worker; one consumer, the AAudio callback; atomic indices only). Same pacing as the SDL driver: one permit per 256
+  sample frames the device takes, plus a top-up to `audio_target_depth` after a gap. Same conversion, fold and gain
+  (`sequential_6_BE_to_interleaved_2_LE`, `GetStereoFold`, `GetOutputGain`), same mute cvar, same underrun fades. A
+  disconnect reopens the stream on its own thread. If AAudio does not open, the system falls back to the SDL driver.
+  Switch: `s4_android_aaudio = false` in sonic4.toml. Logs `[aaudio] 10 s: ...` every 10 s: callbacks, frames with
+  audio and of silence, queue range, permits beyond one per block, longest gap between callbacks.
+- `app/src/android/s4_app_android.cpp`: `OnPreSetup` points the runtime's audio factory at the new system.
+- `app/CMakeLists-android.cmake`: adds the source and links `aaudio`.
+- `sdk/src/ui/presenter.cpp`: `ui_paint_min_interval_us` default on Android 8000 -> 16667 (at most 60 paints a second).
+
+Checks done (no NDK here, so the real `s4_aaudio_driver.cpp` was compiled on Linux against header stubs and run in a
+deterministic simulation, `test/` in the session, not in the repo):
+- All checks pass: ring indices stay ordered and within the ring, only whole blocks are written, no NaN, the fade-out
+  starts at the last sample and reaches zero without a step, the fade-in starts from silence, a disconnect reopens the
+  stream, mute writes zeros.
+- A 200 ms gap in the producer: with the top-up the queue is back at 6 blocks; without it (`audio_target_depth = 0`)
+  it stays at 0 after the gap. The top-up is what refills the queue.
+
+Not checked, and what would confirm it:
+- AAudio on the Poco X8 Pro Max. The next log should show `[aaudio] stream started` and then `[aaudio] 10 s` lines. Read against the real 2026-12-02 baseline (see the 2026-12-03 correction below), not against the numbers this entry first quoted.
+- Whether `setpriority(-16)` is refused for the AAudio thread (the `[aaudio] callback thread` line says which).
+- The paint count: the `[presenter] guest output in the 600 paints` line should show about 60 paints a second, not 120.
+- FPS: this change does not touch the guest CPU or the pipeline creation that the plateau of 11 to 13 swaps a second
+  is attributed to in the plan. A higher rate is not expected from these two changes alone; the next step stays the
+  plan's phase 2 (VSync and handheld height A/B) and phase 4 (guest CPU).
+
 ## 2026-12-03 (shader folder appears sometimes): two status files so the cause can be read on the phone; NOT built or run
 
 Report: the shader folder shows in the game's data folder sometimes, and not other times.

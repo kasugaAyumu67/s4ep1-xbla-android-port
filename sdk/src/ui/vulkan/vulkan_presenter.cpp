@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <rex/assert.h>
+#include <rex/bottleneck.h>
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/math.h>
@@ -458,6 +459,11 @@ void PaintedDumpIfTouches(uint32_t sends_in_flight) {
   }
   const auto media = [](uint64_t ns) { return double(ns) / 1e6 / 600.0; };
   const auto worst = [](uint64_t ns) { return double(ns) / 1e6; };
+  // S4ep1-nx (2026-12-03): the window totals for the [bottleneck] line (rex/bottleneck.h).
+  rex::bottleneck::Add(rex::bottleneck::Stage::kPresentAcquire, g_painted_ns[kChunkAcquire]);
+  rex::bottleneck::Add(rex::bottleneck::Stage::kPresentWait,
+                       g_painted_ns[kChunkWaitOldSend] + g_painted_ns[kChunkPresent]);
+  rex::bottleneck::Add(rex::bottleneck::Stage::kPresentTotal, sum);
   REXLOG_INFO(
       "[presenter] PaintAndPresent breakdown, 600 frames (mean/worst in ms): "
       "wait for the send from {} ago {:.2f}/{:.2f} | pool reset {:.2f}/{:.2f} | "

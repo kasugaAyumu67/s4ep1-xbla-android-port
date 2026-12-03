@@ -33,6 +33,7 @@
 #include <rex/memory/ring_buffer.h>
 #include <rex/platform.h>
 #include <rex/stream.h>
+#include <rex/bottleneck.h>
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 
@@ -482,6 +483,8 @@ static void NoteXmaRate(int sample_rate, bool stereo) {
   for (int i = 0; i < 4; ++i) {
     if (kIdToSampleRate[i] == sample_rate) index = i;
   }
+  rex::bottleneck::Add(rex::bottleneck::Stage::kXmaFrames, 1);
+  if (sample_rate != 48000) rex::bottleneck::Add(rex::bottleneck::Stage::kXmaNot48k, 1);
   if (index < 0) {
     other.fetch_add(1, std::memory_order_relaxed);
   } else {

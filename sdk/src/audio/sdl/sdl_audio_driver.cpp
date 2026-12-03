@@ -24,6 +24,7 @@
 #include <rex/audio/downmix.h>
 #include <rex/audio/flags.h>
 #include <rex/audio/sdl/sdl_audio_driver.h>
+#include <rex/bottleneck.h>
 #include <rex/cvar.h>
 #include <rex/dbg.h>
 #include <rex/filesystem.h>
@@ -253,6 +254,10 @@ void CountFrame(bool silence) {
   }
   if (last_report_output.time_since_epoch().count() != 0) {
     const auto& w = device_window;
+    // S4ep1-nx (2026-12-03): the window totals for the [bottleneck] line.
+    rex::bottleneck::Add(rex::bottleneck::Stage::kDeviceGap20, w.gaps_20ms);
+    rex::bottleneck::Add(rex::bottleneck::Stage::kDeviceGap40, w.gaps_40ms);
+    rex::bottleneck::Add(rex::bottleneck::Stage::kAudioSilence, frames_of_silence);
     REXAPU_INFO("[audio] SDL in 10 s: {} frames with data and {} of silence from missing frames", frames_with_data,
                 frames_of_silence);
     REXAPU_INFO("[audio] target depth {}: {} permits released beyond one per frame played in 10 s",

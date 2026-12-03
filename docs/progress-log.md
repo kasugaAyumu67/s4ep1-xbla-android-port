@@ -2,6 +2,32 @@
 
 Newest first.
 
+## 2026-12-03 (bottleneck log): one [bottleneck] line every 10 s with the stage times and the limits crossed; NOT built or run
+
+Why: to aim each next change at a measured limit, the log should say, in one place, where the frame and the audio
+time goes and which thresholds it crosses. Before this, the numbers were in five different lines from four files.
+
+What it adds (log only; no behaviour change):
+- sdk/include/rex/bottleneck.h and sdk/src/core/bottleneck.cpp (new, in rexcore, added to sdk/src/core/CMakeLists.txt):
+  shared stage counters. rexcore is one library that every side reads, the same way guest_swap_count does.
+- Fed by: the frame thread (guest work, pacer wait, step count: app/src/s4/s4_speed_diag.cpp); the presenter's
+  600-frame breakdown (acquire, wait for the send and present, total: vulkan_presenter.cpp); the audio producer's
+  10 s report (busy and wait: audio_system.cpp); the device report (gaps over 20 and 40 ms, silence frames:
+  sdl_audio_driver.cpp); the XMA rate counter (frames, frames not at 48 kHz: xma_context.cpp).
+- Two lines every 10 s, cvar s4_bottleneck_log (on by default on Android):
+  "[bottleneck] 10 s numbers: ..." with guest work per step, pacer wait, steps, presenter share of the time, audio
+  producer busy share, silence, device gaps over 20 and 40 ms, XMA frames and non-48k frames, memexport skips.
+  "[bottleneck] 10 s limits: ..." with the flags crossed: game CPU over 8 ms a step; presenter acquire plus present over
+  30 percent; producer busy over 50 percent; any device gap over 20 ms or 40 ms; any silence; any non-48k XMA frame;
+  any memexport skip; pacer steps above 650 or below 550 per 10 s.
+- Host check: rexcore's registry compiles (g++ -Wall -Wextra) and the counters add and clear as intended. The
+  rest is not compiled (the SDK needs its third-party headers and the NDK).
+
+Known gaps in the line (say so when it is read): pipeline creations are not in it (the presenter's "rebuilt N times"
+is the only count there); the queue depth is on the device line, not in the registry.
+
+What to read: the limits line names what crosses a threshold in each 10 s window. Start from the one that is
+crossed most often across the session. The thresholds are a first guess, not a finding.
 ## 2026-12-03 (user report: crackles, music and effects slow): the log cannot yet tell why the content is slow
 
 Report: crackling, music slowed down, sound effects slowed too.

@@ -23,6 +23,7 @@
 #include <rex/string/buffer.h>
 #include <rex/system/thread_state.h>
 #include <rex/thread.h>
+#include <rex/bottleneck.h>
 #include <rex/cvar.h>
 #include <rex/platform.h>
 #include <rex/logging.h>
@@ -158,6 +159,9 @@ struct ProducerStats {
     const double wall_ms = std::chrono::duration<double, std::milli>(now - window_start).count();
     if (wall_ms < 10000.0) return;
     const double n = frames ? double(frames) : 1.0;
+    // S4ep1-nx (2026-12-03): the window totals for the [bottleneck] line.
+    rex::bottleneck::Add(rex::bottleneck::Stage::kAudioBusy, busy_ns);
+    rex::bottleneck::Add(rex::bottleneck::Stage::kAudioWait, wait_ns);
     REXAPU_INFO("[audio] producer 10 s: {} frames made ({:.1f} a second, 187.5 needed); callback mean {:.2f} ms, "
                 "worst {:.2f} ms (5.33 ms of audio per frame); waiting for the device mean {:.2f} ms, worst {:.2f} ms; "
                 "busy {:.1f} percent of wall time",

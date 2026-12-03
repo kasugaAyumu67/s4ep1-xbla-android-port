@@ -2,7 +2,9 @@
 // pacer fix in the Present hook (s4::g_pacer_entries, gpu/d3d/hooks/draw.cpp) and for one log line every 10 s of real
 // time: 600 pacer steps in 10 s is full speed. Trimmed for 0.5.0 from the slow-motion investigation's counters (the
 // main loop, deadline waits, D3D interrupts and swap-done callbacks; docs/progress-log.md, 2026-11-15).
+#include <rex/bottleneck.h>
 #include <rex/cvar.h>
+#include <rex/graphics/command_processor.h>
 #include <rex/hook.h>
 #include <rex/platform.h>
 #include <rex/logging.h>
@@ -14,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <thread>
 
 #if REX_PLATFORM_ANDROID
@@ -137,6 +140,55 @@ void ReportPerformanceHint(int64_t work_ns) {
 }
 #endif
 
+// S4ep1-nx (2026-12-03): one line per 10 s with the stage times (rex/bottleneck.h), and which limits it crosses. The
+// thresholds are the ones the port's own logs have used; they say where to look, they do not decide the cause.
+REXCVAR_DEFINE_BOOL(s4_bottleneck_log, REX_PLATFORM_ANDROID ? true : false, "S4ep1-nx",
+                    "Every 10 s: the [bottleneck] lines (the stage times and the limits crossed). Log only.");
+
+void ReportBottlenecks() {
+  if (!REXCVAR_GET(s4_bottleneck_log)) return;
+  using S = rex::bottleneck::Stage;
+  uint64_t v[static_cast<uint32_t>(S::kCount)] = {};
+  rex::bottleneck::TakeAll(v);
+  auto at = [&](S s) { return v[static_cast<uint32_t>(s)]; };
+  static uint64_t memexport_last = 0;
+  const uint64_t memexport_total = rex::graphics::MemexportSkipCount();
+  const uint64_t memexport = memexport_total - memexport_last;
+  memexport_last = memexport_total;
+
+  const double wall_ns = 10e9;
+  const double steps = at(S::kFrameSteps) ? double(at(S::kFrameSteps)) : 1.0;
+  const double guest_ms = double(at(S::kGuestWork)) / 1e6 / steps;
+  const double pacer_ms = double(at(S::kPacerWait)) / 1e6 / steps;
+  const double present_pct = 100.0 * double(at(S::kPresentAcquire) + at(S::kPresentWait)) / wall_ns;
+  const double busy_pct = 100.0 * double(at(S::kAudioBusy)) / wall_ns;
+  const uint64_t xma = at(S::kXmaFrames), xma_odd = at(S::kXmaNot48k);
+  const uint64_t gaps20 = at(S::kDeviceGap20), gaps40 = at(S::kDeviceGap40), silence = at(S::kAudioSilence);
+  const uint64_t steps10 = at(S::kFrameSteps);
+
+  REXLOG_INFO("[bottleneck] 10 s numbers: guest work {:.2f} ms per step (pacer wait {:.2f} ms); steps {} (600 = full "
+              "speed); presenter acquire+present {:.1f} % of the time; audio producer busy {:.1f} %; audio silence {} "
+              "frames; device gaps over 20 ms {}, over 40 ms {}; XMA {} frames, {} not at 48 kHz; memexport skipped {}",
+              guest_ms, pacer_ms, steps10, present_pct, busy_pct, silence, gaps20, gaps40, xma, xma_odd, memexport);
+
+  std::string limits;
+  auto flag = [&](const std::string& text) {
+    limits += limits.empty() ? "" : "; ";
+    limits += text;
+  };
+  if (guest_ms > 8.0) flag("game CPU: guest work above 8 ms a step");
+  if (present_pct > 30.0) flag("presenter waits: acquire and present take over 30 % of the time (display or FIFO)");
+  if (busy_pct > 50.0) flag("audio producer busy above 50 %");
+  if (gaps20 > 0) flag("device audio gaps over 20 ms (the callback is late)");
+  if (gaps40 > 0) flag("device audio gaps over 40 ms");
+  if (silence > 0) flag("audio silence from missing frames");
+  if (xma_odd > 0) flag("XMA frames at a rate other than 48 kHz (not resampled in the decoder)");
+  if (memexport > 0) flag("memexport draws skipped (the GPU lacks a feature)");
+  if (steps10 > 650) flag("pacer steps above 650 per 10 s (logic faster than 60 Hz)");
+  if (steps10 > 0 && steps10 < 550) flag("pacer steps below 550 per 10 s (logic slower than 60 Hz)");
+  REXLOG_INFO("[bottleneck] 10 s limits: {}", limits.empty() ? std::string("none over the thresholds") : limits);
+}
+
 void MaybeReport() {
   static std::atomic<int64_t> next{0};
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -153,6 +205,7 @@ void MaybeReport() {
               "Presents with no frame-thread object {}",
               g_pacer.exchange(0), s4::g_present_wakes.exchange(0), s4::g_present_skips.exchange(0),
               s4::g_present_no_obj.exchange(0));
+  ReportBottlenecks();
 #if REX_PLATFORM_ANDROID
   REXLOG_INFO("[s4 cap] 10 s: frame cap {} (60 Hz); steps held back {}, waited {:.1f} ms in total",
               REXCVAR_GET(s4_pacer_cap) ? "on" : "off", g_cap_held, double(g_cap_waited_ns) / 1e6);
@@ -189,6 +242,10 @@ int64_t AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
   st.pacer_max = std::max(st.pacer_max, pacer_ns);
   st.work_sum += work_ns;
   st.work_max = std::max(st.work_max, work_ns);
+  // S4ep1-nx (2026-12-03): the per-step totals for the [bottleneck] line.
+  rex::bottleneck::Add(rex::bottleneck::Stage::kGuestWork, uint64_t(work_ns));
+  rex::bottleneck::Add(rex::bottleneck::Stage::kPacerWait, uint64_t(pacer_ns));
+  rex::bottleneck::Add(rex::bottleneck::Stage::kFrameSteps, 1);
 
   const int64_t now = NowNs();
   if (g_frame_report_due_ns == 0) {

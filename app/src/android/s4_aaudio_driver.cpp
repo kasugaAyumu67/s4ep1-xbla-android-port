@@ -60,6 +60,13 @@ bool S4AAudioDriver::OpenStream() {
   // a short CPU hiccup in the game no longer becomes a gap in the sound.
   AAudioStreamBuilder_setPerformanceMode(
       builder, low_latency ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY : AAUDIO_PERFORMANCE_MODE_NONE);
+  // One data callback per game audio block (256 sample frames), as BioShock 1 Android does, so every callback
+  // takes exactly one block from the ring.
+  AAudioStreamBuilder_setFramesPerDataCallback(builder, int32_t(kChannelSamples));
+  // Games should declare their usage: the system then routes and sizes the stream for a game (Android docs,
+  // Oboe low-latency guide: AAUDIO_USAGE_GAME).
+  AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
+  AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
   AAudioStreamBuilder_setDataCallback(builder, DataCallback, this);
   AAudioStreamBuilder_setErrorCallback(builder, ErrorCallback, this);
 

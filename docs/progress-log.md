@@ -2,6 +2,45 @@
 
 Newest first.
 
+## 2026-12-02 (device log sonic4_2_.log, 19:34 to 19:56): vsync was on, so MAILBOX was not tested; the audio stall is the audio problem
+
+What the log shows (3718 lines, 264 windows of 5 s for the guest swaps, 132 windows of 10 s for the audio):
+- Presentation: at 19:34:32 the swapchain was MAILBOX ("vsync off" in the saved config). At 19:34:35.996 the saved menu
+  choice "vsync on" recreated it as FIFO, and it stayed FIFO for the rest of the session. So the MAILBOX default of the
+  first pass was overridden by the user's own menu setting. Nothing was measured on MAILBOX beyond the first 3 seconds.
+- Guest swaps on FIFO: mean 42.3 a second, range 25.8 to 59.8, by 5-minute block 39.3, 39.4, 45.4, 42.9, 47.3. Rising
+  slowly over the session; no dip to 11 to 13 as in the 2026-12-01 log.
+- Pacer steps: 689 to 792 per 10 s (600 = full speed), so the frame thread steps about 1.2 to 1.3 times as often
+  as the game's own 60 Hz. Presents held back 348 to 415 per 10 s (hold active).
+- Audio producer: 186.7 to 188.7 frames a second (187.5 needed), callback mean 0.14 to 0.19 ms, busy 2.7 to 3.6 percent.
+  Not the bottleneck. Game queue minimum 4 to 6 frames (the top-up target is 6; the queue is above it, so the target
+  is not what limits the audio).
+- Silence from missing frames: 67 frames in the whole session, in one window only.
+- Device side: 498 to 501 callbacks per 10 s, request 18432 to 23040 bytes (16 to 20 ms). In EVERY 10 s window the longest
+  gap between device callbacks was 63 to 65 ms (once 138 ms in the first window). The producer's worst wait was
+  62 to 65 ms in the same windows. So the device asks late, once or more per 10 s, and the producer makes no frame
+  meanwhile. The log does not say how many gaps there were: only the maximum.
+- Guest work on the frame thread: mean 0.4 to 1.5 ms; worst single frame 40 ms in one window (not an audio cause).
+
+Reading: the audio is not produced slowly (the producer is idle most of the time). The audible problem, if it is a
+crackle or a gap, comes from the device callback stalling about 64 ms. Not yet known which thread is late: the AAudio
+callback thread runs at normal priority here, while the Audio Worker is at nice -16 (accepted).
+
+Changes in this pass (Android only, log plus one priority request):
+- sdk/src/audio/sdl/sdl_audio_driver.cpp:
+  - audio_android_callback_nice (default on): the SDL callback thread (AAudio's) at nice -16, once, from its first
+    callback. The log says whether the device accepted it ("[audio] SDL callback thread tid N at nice -16", or refused).
+  - "[audio] device gaps: N over 20 ms, M over 40 ms": the count, not only the maximum, per 10 s window.
+- Earlier passes (MAILBOX default, target depth 6, underrun fade, sustained performance mode): unchanged.
+
+What to check in the next log:
+- "[audio] SDL callback thread tid N at nice -16": if refused, the priority change did nothing.
+- "[audio] device gaps": if the counts fall to 0 over 20 ms, the priority was the cause. If they stay the same, the
+  callback thread is not being scheduled late by priority, and the next step is to log what runs at the same time
+  (the presenter's paint and the guest's frame step timestamps around each gap).
+- If the vsync is set off in the menu, MAILBOX is used: check "[present] ... the swapchain uses MAILBOX" and compare
+  the swaps and the gaps with this log (FIFO, vsync on). This is the first real test of the MAILBOX default.
+
 ## 2026-12-02 (second pass, other ports): underrun fade and sustained performance mode; NOT built or run
 
 Search (ReXGlue issues and forks, Liberty Recomp Android and its Mali fork, Blue Dragon Android, GoldenEye Recomp,

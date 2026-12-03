@@ -33,6 +33,10 @@
 #include <SDL3/SDL.h>
 #if REX_PLATFORM_ANDROID
 #include <SDL3/SDL_system.h>
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <cerrno>
 #endif
 
 REXCVAR_DEFINE_BOOL(audio_mute, false, "Audio", "Mute audio output");
@@ -67,6 +71,14 @@ REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 6 : 0, "Audio",
 // up over the same time. Army of Two's audio fader, vbagx 3.0.1 and AudioFree use the same ramps. 0 = off (as before).
 REXCVAR_DEFINE_INT32(audio_underrun_fade_ms, REX_PLATFORM_ANDROID ? 3 : 0, "Audio",
                      "Milliseconds of fade-out at an underrun and fade-in at the resume (0 = none, as before).");
+#if REX_PLATFORM_ANDROID
+// S4ep1-nx (2026-12-02, device log sonic4_2_.log): the device asks for audio every 16 to 20 ms, and in every 10 s window the
+// longest gap between two of its callbacks was about 64 ms (the audio producer waited for it: "waiting for the device
+// worst 63 ms", with the producer 3 percent busy). The callback runs on AAudio's own thread, which the Audio Worker's
+// nice -16 does not reach. On: that thread is set to nice -16 once, from inside the callback (THREAD_PRIORITY_AUDIO).
+REXCVAR_DEFINE_BOOL(audio_android_callback_nice, true, "Audio",
+                    "Android: the SDL audio callback thread (AAudio's) at nice -16, once, from its first callback.");
+#endif
 REXCVAR_DEFINE_BOOL(audio_sdl_pump, false, "Audio",
                     "Diagnostic: a thread requests a game frame every 5.333 ms (like the pump of the "
                     "Switch driver) and SDL stops releasing the semaphore on consumption");
@@ -123,6 +135,7 @@ struct DeviceWindow {
   uint32_t channels = 0;
   int64_t min_request = INT64_MAX, max_request = 0;
   int64_t max_gap_us = 0;
+  uint32_t gaps_20ms = 0, gaps_40ms = 0;  // S4ep1-nx: device callback gaps over 20 and 40 ms (per window)
   size_t min_queue = SIZE_MAX, max_queue = 0;
   std::chrono::steady_clock::time_point last_callback{};
 };
@@ -254,6 +267,13 @@ void CountFrame(bool silence) {
                   w.max_request * ms_per_byte, double(w.max_gap_us) / 1000.0, w.min_queue, w.max_queue,
 #if REX_PLATFORM_ANDROID
                   REXCVAR_GET(audio_android_low_latency) ? "on" : "off");
+#else
+                  "n/a");
+#endif
+      REXAPU_INFO("[audio] device gaps: {} over 20 ms, {} over 40 ms (the audio callback thread nice -16: {})",
+                  w.gaps_20ms, w.gaps_40ms,
+#if REX_PLATFORM_ANDROID
+                  REXCVAR_GET(audio_android_callback_nice) ? "requested" : "off");
 #else
                   "n/a");
 #endif
@@ -459,6 +479,21 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
     return;
   }
   const auto driver = static_cast<SDLAudioDriver*>(userdata);
+#if REX_PLATFORM_ANDROID
+  // S4ep1-nx: once, on the first call, from this thread (see audio_android_callback_nice).
+  static bool callback_priority_tried = false;
+  if (!callback_priority_tried) {
+    callback_priority_tried = true;
+    if (REXCVAR_GET(audio_android_callback_nice)) {
+      const pid_t tid = gettid();
+      if (setpriority(PRIO_PROCESS, static_cast<id_t>(tid), -16) == 0) {
+        REXAPU_INFO("[audio] SDL callback thread tid {} at nice -16", tid);
+      } else {
+        REXAPU_WARN("[audio] SDL callback thread: setpriority(-16) refused for tid {}: errno {}", tid, errno);
+      }
+    }
+  }
+#endif
   const int sample_count =
       static_cast<int>(channel_samples_ * std::max<uint8_t>(driver->sdl_device_channels_, 1));
   const int len = static_cast<int>(sizeof(float) * sample_count);
@@ -479,6 +514,8 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
     if (w.last_callback.time_since_epoch().count() != 0) {
       const int64_t gap_us = std::chrono::duration_cast<std::chrono::microseconds>(now - w.last_callback).count();
       w.max_gap_us = std::max(w.max_gap_us, gap_us);
+      if (gap_us >= 20000) w.gaps_20ms++;
+      if (gap_us >= 40000) w.gaps_40ms++;
     }
     w.last_callback = now;
     size_t depth;

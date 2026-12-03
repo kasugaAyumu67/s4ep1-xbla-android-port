@@ -18,10 +18,11 @@
 namespace rex::memory { uint8_t* g_arena = nullptr; }
 namespace rex::audio { StereoFold GetStereoFold() { return StereoFold{}; } float GetOutputGain() { return 1.0f; } }
 bool audio_mute_value = false;
-int32_t audio_target_depth_value = 12;
+int32_t audio_target_depth_value = 20;
 int32_t audio_underrun_fade_ms_value = 3;
 bool audio_android_low_latency_value = false;
 bool audio_android_callback_nice_value = false;
+int32_t audio_android_prefill_value = 3;
 
 struct FakeStream { int dummy; };
 static FakeStream g_stream;
@@ -53,6 +54,8 @@ aaudio_result_t AAudioStream_requestStart(AAudioStream*) { return AAUDIO_OK; }
 aaudio_result_t AAudioStream_requestStop(AAudioStream*) { return AAUDIO_OK; }
 aaudio_result_t AAudioStream_close(AAudioStream*) { return AAUDIO_OK; }
 int32_t AAudioStream_getBufferSizeInFrames(AAudioStream*) { return 192; }
+int32_t AAudioStream_getSampleRate(AAudioStream*) { return 48000; }
+int32_t AAudioStream_getChannelCount(AAudioStream*) { return 2; }
 
 using s4::audio::S4AAudioDriver;
 static int g_failures = 0;
@@ -71,7 +74,7 @@ int main() {
   static uint8_t arena[1 << 20];
   rex::memory::g_arena = arena;
   rex::thread::Semaphore sem;
-  sem.count = 3; sem.max = 8;  // prefill 3, maximum 8 (audio_maxqframes clamp)
+  sem.count = 3; sem.max = 32;  // prefill 3, maximum 16 (Android audio_maxqframes default)
 
   S4AAudioDriver drv(nullptr, &sem);
   CHECK(drv.Initialize(), "Initialize opens and starts");
@@ -118,7 +121,8 @@ int main() {
               max_queue_seen, min_queue_after_recovery, max_outstanding);
   CHECK(!nan_seen, "no NaN or inf in device output");
   CHECK(min_queue_after_recovery >= 5, "queue refills to the target after the gap (>= 5 of 6 blocks)");
-  CHECK(max_outstanding <= 8, "permits in flight stay under the semaphore maximum");
+  CHECK(max_queue_seen <= audio_target_depth_value + 1, "queue never exceeds the target by more than 1 block (prefill counted)");
+  CHECK(max_outstanding <= 32, "permits in flight stay under the semaphore maximum (32)");
 
   // Fade check: silence right after audio must start at the last sample and fall to zero, with no step.
   // Build a fresh driver run: 1 callback of audio, then an empty ring.

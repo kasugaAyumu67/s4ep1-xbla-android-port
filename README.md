@@ -12,7 +12,7 @@ A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 Xbox Live
 
 -In development, the game boots with audio and the touch controls working but the game runs with a lot of inconsistencies in the performance
 
--The audio is slowed and with bugs
+-The audio is slowed and has bugs
 
 -No release yet
 

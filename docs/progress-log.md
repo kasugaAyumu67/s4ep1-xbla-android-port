@@ -2,6 +2,37 @@
 
 Newest first.
 
+## 2026-12-03 (device log sonic4.log, 20:31 to 20:33; shader storage into the APK)
+
+Log facts (the bottleneck lines are in it now):
+- Swapchain MAILBOX this session (vsync off): the first MAILBOX session on the device. Guest swaps 44.8 per second
+  (3983 total in 1 min 50 s), pacer steps 680 to 770 per 10 s (logic faster than 60 Hz), guest work 0.5 to 1.3 ms a
+  step, pacer wait about 13 ms: the frame thread is waiting, not computing. MAILBOX did not lift the swaps above the
+  FIFO sessions (38 to 58); the frame rate is set by the pacer and the present path, not by vsync alone.
+- Presenter: "acquire and present" 7 to 57 percent of the time in the same session, with acquire near 0: the wait is
+  inside present or the send, not the acquire. Needs the breakdown lines of the next run.
+- Device audio: 231 to 234 callbacks gaps over 20 ms and 119 to 136 over 40 ms in every 10 s window. That is about one
+  late callback every 40 ms (the earlier logs showed only the largest gap, 64 ms). Silence from missing frames: 0 to 11
+  frames. This is the crackle path: the device is served late often, and the producer is 3 percent busy.
+- Pipelines: 112 "Creating graphics pipeline state" in the first two minutes (26 in the first minute, 76 in the second),
+  none after 20:33:38: the stutter source the shipped storage is meant to remove.
+- Shader storage: "0 bytes loaded" and "no valid header (new file)": the phone had no storage from an earlier session
+  and no shipped_shaders folder, so the session started cold. The driver pipeline cache was saved at the end (1.3 MB).
+- The session ended at 20:33:44 with "the swapchain or the surface has become outdated" (the app left the foreground).
+
+Change (Android; no game data in git):
+- scripts/fetch_shipped_shaders.sh (new): downloads a zip from the secret SHIPPED_SHADERS_URL and puts its .xpso and
+  .xsh files into android/app/src/main/assets/shipped_shaders/. Without the secret: no change.
+- .github/workflows/android-native.yml: a step that runs the script before the APK build.
+- .gitignore: android/app/src/main/assets/shipped_shaders/ (game-derived, never committed).
+- android/app/src/main/java/com/s4ep1/nx/GameActivity.java: copies those assets to
+  <external files>/shipped_shaders once per APK version (marker file). The native side (CopyShippedShaders) then uses
+  them as before.
+- docs/shipped-shaders.md: route B (inside the APK), with the steps and the caveats.
+
+What to check in the next run with the zip: "[shaders] copied the shipped" and the start-up creation; the count of
+"Creating graphics pipeline state" in play (112 in the 2026-12-02 session); the device gaps count (234 over 20 ms).
+
 ## 2026-12-03 (bottleneck log): one [bottleneck] line every 10 s with the stage times and the limits crossed; NOT built or run
 
 Why: to aim each next change at a measured limit, the log should say, in one place, where the frame and the audio

@@ -19,6 +19,11 @@ jobs:
           GAME_CPK_URL: ${{ secrets.GAME_CPK_URL }}
         run: bash scripts/fetch_game_data.sh game_data
 
+      - name: Shaders precompilados desde secreto (opcional)
+        env:
+          SHIPPED_SHADERS_URL: ${{ secrets.SHIPPED_SHADERS_URL }}
+        run: bash scripts/fetch_shipped_shaders.sh
+
       - name: Instalar LLVM 20 y dependencias del host
         run: |
           sudo apt-get update

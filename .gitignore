@@ -89,6 +89,8 @@ __pycache__/
 *.csb
 *.pe
 extracted/
+# S4ep1-nx (2026-12-03): shipped shader storage, put into the APK by scripts/fetch_shipped_shaders.sh (game-derived)
+android/app/src/main/assets/shipped_shaders/
 tools/xexunpack/lzxd_mem
 
 # App icons are art, kept on Mark's PC only (S4ep1-nx 1.0)

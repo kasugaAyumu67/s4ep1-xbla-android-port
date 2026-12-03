@@ -47,3 +47,31 @@ stored pipelines to create: a first start with no shipped cache and no earlier s
 Limit: the screen can only compile what is known. A shader or pipeline the game has never used (no shipped cache, no
 earlier session on this phone) is not in the list yet, so it still compiles during play the first time it is needed.
 A play session through every stage fills the list; the shipped cache lets a new phone start with it complete.
+
+## Route B: inside the APK (2026-12-03)
+
+Route A above (a folder next to the game on the phone) still works. Route B puts the same files into the APK, so a new
+build starts with them and the phone does not need the folder:
+
+1. Play once with the build (every stage you want covered). Close the app normally.
+2. Open the phone's file manager at `Android/data/com.s4ep1.nx/files/shaders_export/`. The app copies the stored
+   files there at each start. Keep the `.xpso` and `.xsh` files.
+3. Zip them (the zip can hold them at any depth) and host the zip where the build can download it. Set that URL as the
+   repository secret `SHIPPED_SHADERS_URL`. The URL never goes in the repo (game-derived data, like `GAME_XEX_URL`).
+4. Build the APK (`android-native.yml`): the step "Shaders precompilados desde secreto" puts the files into
+   `android/app/src/main/assets/shipped_shaders/`. That folder is in `.gitignore`.
+5. Install the APK. On the first start of that APK version, `GameActivity` copies the files to
+   `<external files>/shipped_shaders` (a marker `.apk_version_N` names the version). The game then copies them into
+   its cache at start-up, as in route A.
+
+What to check in the log: `[shaders] copied the shipped ... to the cache`, then `Pipeline storage ...: N descriptions on
+disk`, then the start-up creation. In play, `Creating graphics pipeline state` should be far fewer than the 112 of the
+2026-12-02 session (the first two minutes).
+
+Caveats for route B:
+- The descriptions and the shader ucode are checked record by record (a hash each). A new build that changes the
+  shader translator makes some records fail the hash, and the reading stops there (the log says where). Records
+  before that point still load. A new play session after such a build refreshes the zip.
+- The first build with route B has no zip until someone has played once and hosted it. Until then the APK is built
+  without the files.
+- The VkPipelineCache (the driver's compiled blob) is still made on each phone; it is not in the zip.

@@ -133,6 +133,52 @@ REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_mailbox, REX_VULKAN_ALLOW_MAILBOX_
                     "UI/Vulkan", "Allow mailbox present mode (triple buffering, no blocking acquire). "
                     "Android: on by default; off = FIFO (vsync-quantized).");
 
+#if REX_PLATFORM_ANDROID
+// S4ep1-nx (Android, 2026-12-03): the display refresh asked for the game's frame rate (ANativeWindow_setFrameRate with
+// FIXED_SOURCE, Android 11+). The game is designed for 60 frames a second; asking the display for the same rate is
+// what the Android frame-rate guide suggests for games. Unverified on a device: check the [fps] and [display] lines.
+// 0 = leave the phone's choice (the old behavior).
+REXCVAR_DEFINE_INT32(vulkan_android_display_rate, 60, "UI/Vulkan",
+                     "Android: display refresh requested for the game's frame rate (ANativeWindow_setFrameRate, fixed "
+                     "source), in Hz; 0 = the phone's choice");
+#endif
+
+#if REX_PLATFORM_ANDROID
+#include <android/native_window.h>
+#include <dlfcn.h>
+
+namespace {
+// Loaded with dlopen/dlsym: the app's minSdk is 29 and ANativeWindow_setFrameRate is Android 11 (API 30).
+void ApplyAndroidDisplayRate(ANativeWindow* window) {
+  const int32_t rate = REXCVAR_GET(vulkan_android_display_rate);
+  if (rate <= 0 || !window) {
+    return;
+  }
+  using SetFrameRateFn = int32_t (*)(ANativeWindow*, float, int8_t);
+  static const SetFrameRateFn set_frame_rate = []() -> SetFrameRateFn {
+    void* lib = dlopen("libandroid.so", RTLD_NOW);
+    void* symbol = lib ? dlsym(lib, "ANativeWindow_setFrameRate") : nullptr;
+    if (!symbol) {
+      REXLOG_INFO("[display] ANativeWindow_setFrameRate not available here (Android 10 or older)");
+    }
+    return reinterpret_cast<SetFrameRateFn>(symbol);
+  }();
+  if (!set_frame_rate) {
+    return;
+  }
+  constexpr int8_t kFixedSource = 1;  // ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+  const int32_t result = set_frame_rate(window, float(rate), kFixedSource);
+  REXLOG_INFO("[display] refresh requested: {} Hz, fixed source; result {}", rate, result);
+}
+}  // namespace
+#endif
+
+// S4ep1-nx (Android, 2026-12-03): FIFO with three or more images instead of MAILBOX. Arm's mobile guidance prefers FIFO
+// (MAILBOX keeps the CPU and GPU busy without need); the 2026-12-02 switch to MAILBOX was made because FIFO blocked in
+// acquire with two images. Off by default: this is the A/B test, to be decided by fps, judder and the [thermal] line.
+REXCVAR_DEFINE_BOOL(vulkan_android_prefer_fifo, false, "UI/Vulkan",
+                    "Android: use FIFO with at least three swapchain images instead of MAILBOX");
+
 REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_fifo_relaxed, true, "UI/Vulkan",
                     "Allow FIFO relaxed present mode");
 
@@ -1244,6 +1290,8 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
         surface_create_info.window = android_native_window_surface.window();
         vulkan_surface_create_result = ifn.vkCreateAndroidSurfaceKHR(
             instance, &surface_create_info, nullptr, &paint_context_.vulkan_surface);
+        // S4ep1-nx: ask the display for the game's rate once the window exists (see vulkan_android_display_rate).
+        ApplyAndroidDisplayRate(android_native_window_surface.window());
       } break;
 #endif
 #if REX_PLATFORM_GNU_LINUX
@@ -1891,6 +1939,14 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
     swapchain_create_info.minImageCount =
         std::min(swapchain_create_info.minImageCount, surface_capabilities.maxImageCount);
   }
+  if (REXCVAR_GET(vulkan_android_prefer_fifo)) {
+    // S4ep1-nx: three images let FIFO keep a frame queued while the next one is drawn (see vulkan_android_prefer_fifo).
+    uint32_t wanted = std::max(swapchain_create_info.minImageCount, uint32_t(3));
+    if (surface_capabilities.maxImageCount) {
+      wanted = std::min(wanted, surface_capabilities.maxImageCount);
+    }
+    swapchain_create_info.minImageCount = wanted;
+  }
   swapchain_create_info.imageFormat = image_format.format;
   swapchain_create_info.imageColorSpace = image_format.colorSpace;
   swapchain_create_info.imageExtent = image_extent;
@@ -1915,6 +1971,9 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
     swapchain_create_info.queueFamilyIndexCount = 0;
     swapchain_create_info.pQueueFamilyIndices = nullptr;
   }
+  // S4ep1-nx (2026-12-03, measurement): a current transform other than identity means the compositor rotates every frame.
+  REXLOG_INFO("[present] surface current transform {:#x}, supported {:#x}", uint32_t(surface_capabilities.currentTransform),
+              uint32_t(surface_capabilities.supportedTransforms));
   swapchain_create_info.preTransform =
       (surface_capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
           ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
@@ -1951,7 +2010,7 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
     // (though on Windows with borderless fullscreen, GDI copying is used
     // instead of independent flip, so it's not supported there).
     swapchain_create_info.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-  } else if (REXCVAR_GET(vulkan_allow_present_mode_mailbox) &&
+  } else if (REXCVAR_GET(vulkan_allow_present_mode_mailbox) && !REXCVAR_GET(vulkan_android_prefer_fifo) &&
              std::find(present_modes.cbegin(), present_modes.cend(), VK_PRESENT_MODE_MAILBOX_KHR) !=
                  present_modes.cend()) {
     // Allowing dropping frames to reduce latency, but no tearing.
@@ -2302,6 +2361,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   GuestOutputProperties guest_output_properties;
   GuestOutputPaintConfig guest_output_paint_config;
   std::shared_ptr<GuestOutputImage> guest_output_image;
+  uint64_t guest_output_sequence = 0;
   {
     uint32_t guest_output_mailbox_index;
     std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
@@ -2310,6 +2370,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
       assert_true(guest_output_images_[guest_output_mailbox_index].ever_successfully_refreshed);
       guest_output_image = guest_output_images_[guest_output_mailbox_index].image;
     }
+    // S4ep1-nx: the frame count read with the image, so the new-or-repeat count below is exact.
+    guest_output_sequence = GuestOutputRefreshSequence();
     // Incremented the reference count of the guest output image - safe to leave
     // the consumer critical section now as everything here either will be using
     // the new reference or is exclusively owned by main target painting (and
@@ -2318,12 +2380,14 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   profile = PaintedSpan(kChunkMailbox, profile);
   if (REXCVAR_GET(present_rhythm_stats) && guest_output_image) RhythmNoteNewImage(guest_output_image.get());
   if (PaintedActiveProfile() && guest_output_image) {
-    static const void* last_guest_image = nullptr;
-    if (guest_output_image.get() == last_guest_image) {
+    // S4ep1-nx (2026-12-03): new or repeat by the refresh sequence, not by the image pointer (the pointer compared
+    // equal for a new frame reusing the slot, and the earlier count was wrong for that reason).
+    static uint64_t last_guest_sequence = 0;
+    if (guest_output_sequence == last_guest_sequence) {
       ++g_painted_repeat_guest;
     } else {
       ++g_painted_new_guest;
-      last_guest_image = guest_output_image.get();
+      last_guest_sequence = guest_output_sequence;
     }
   }
 

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 
 #include <sys/resource.h>
@@ -17,6 +18,11 @@
 #include <rex/runtime.h>
 
 // Defined in the SDK's SDL audio driver and the audio system (Android defaults there).
+// S4ep1-nx (Android, 2026-12-03): the AAudio buffer in bursts (Google's Oboe guide: two bursts is the usual low-latency
+// setting). 0 = leave the device's default (about 85 ms here). It stays 0 until the callback gaps seen in the log (up to
+// 63 ms) are gone: with a short buffer they would become audible dropouts.
+REXCVAR_DEFINE_INT32(audio_android_buffer_bursts, 0, "Audio",
+                     "Android: AAudio buffer size in bursts (2 = Google's recommended double buffer); 0 = the device default");
 REXCVAR_DECLARE(bool, audio_mute);
 REXCVAR_DECLARE(int32_t, audio_target_depth);
 REXCVAR_DECLARE(int32_t, audio_underrun_fade_ms);
@@ -77,6 +83,14 @@ bool S4AAudioDriver::OpenStream() {
     stream_ = nullptr;
     return false;
   }
+
+  const int32_t burst_frames = AAudioStream_getFramesPerBurst(stream_);
+  const int32_t buffer_bursts = REXCVAR_GET(audio_android_buffer_bursts);
+  if (buffer_bursts > 0 && burst_frames > 0) {
+    const int32_t set = AAudioStream_setBufferSizeInFrames(stream_, buffer_bursts * burst_frames);
+    REXLOG_INFO("[aaudio] buffer set to {} bursts of {} frames: result {}", buffer_bursts, burst_frames, set);
+  }
+  REXLOG_INFO("[aaudio] burst {} frames (one callback is {} frames)", burst_frames, kChannelSamples);
 
   result = AAudioStream_requestStart(stream_);
   if (result != AAUDIO_OK) {
@@ -308,11 +322,13 @@ void S4AAudioDriver::LogWindow(std::chrono::steady_clock::time_point now) {
   const uint64_t frames_with_audio = window_.frames - window_.silent_frames;
   const double silence_pct =
       window_.frames ? 100.0 * double(window_.silent_frames) / double(window_.frames) : 0.0;
+  // S4ep1-nx (2026-12-03): the XRun count the system keeps for this stream (underruns it saw), next to the counters here.
+  const int32_t xruns = stream_ ? AAudioStream_getXRunCount(stream_) : -1;
   REXLOG_INFO("[aaudio] 10 s: {} callbacks, {} frames with audio, {} of silence ({:.1f} %); queue {}-{} blocks; "
-              "{} permits beyond one per block; longest gap between callbacks {:.2f} ms",
+              "{} permits beyond one per block; longest gap between callbacks {:.2f} ms; XRuns so far {}",
               window_.callbacks, frames_with_audio, window_.silent_frames, silence_pct,
               window_.min_queue == SIZE_MAX ? 0 : window_.min_queue, window_.max_queue, window_.released,
-              max_gap_ms);
+              max_gap_ms, xruns);
   window_ = Window{};
   window_start_ = now;
 }

@@ -740,6 +740,10 @@ bool Presenter::RefreshGuestOutput(
       last_acquired_and_ready,
       (last_acquired_and_ready & 3) | (guest_output_mailbox_writable_ << 2),
       std::memory_order_acq_rel, std::memory_order_relaxed)) {}
+  if (is_active) {
+    // S4ep1-nx: a new guest frame is ready now (only real frames count; the blank request does not).
+    guest_output_refresh_sequence_.fetch_add(1, std::memory_order_release);
+  }
   // Now, it's known that `ready == writable` on the host presentation side.
   // Take the next `writable` with this assumption about its current value in
   // mind.

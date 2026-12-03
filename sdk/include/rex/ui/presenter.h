@@ -198,6 +198,12 @@ struct RawImage {
 // only to the UI thread.
 class Presenter {
  public:
+  // S4ep1-nx (2026-12-03): counts each guest frame published to the mailbox (see RefreshGuestOutput). Lets a painter
+  // tell a new frame from a repeat without comparing image pointers, which can be reused.
+  uint64_t GuestOutputRefreshSequence() const {
+    return guest_output_refresh_sequence_.load(std::memory_order_acquire);
+  }
+
   // Recreates the swapchain on the next UI thread paint, so a change of a present mode cvar (vsync) takes effect
   // without a restart. Only the UI thread may call it.
   void RequestSwapchainRecreateFromUIThread();
@@ -1062,6 +1068,7 @@ class Presenter {
   // These two images can be accessed by painting in parallel, in an unordered
   // way, with guest output refreshing.
   std::atomic<uint32_t> guest_output_mailbox_acquired_and_ready_{0};
+  std::atomic<uint64_t> guest_output_refresh_sequence_{0};
   // The "writable" image is different than both "acquired" and "ready" and is
   // accessible only by the guest output refreshing - it's the image that the
   // refresher may write to.

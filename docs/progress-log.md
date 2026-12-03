@@ -2,6 +2,88 @@
 
 Newest first.
 
+## 2026-12-03 (ShiftGlue SDK review: pacer deadlines, guest frame sequence): changes made, NOT built or run
+
+Asked: review the ShiftGlue SDK (fork of ReXGlue with an Android arm64 target), apply what helps this port, deliver a zip.
+Nothing here was compiled (no Android NDK in the work environment).
+
+Reviewed and already here or not applicable:
+- Shader storage: ShiftGlue seeks to the start before the `.xsh` header read (pipeline_cache.cpp, InitializeShaderStorage).
+  This confirms the fix made earlier today in this repo, which also flushes the rewritten header (ShiftGlue does not).
+- Mali clear values (pinyon-shift #1101, #1107): the swapchain render pass is fine here (pClearValues is set when the load
+  op is CLEAR). The intermediate guest-output pass uses DONT_CARE, so a null pClearValues is correct there.
+- Swapchain shrink on Android (`android_present_divisor`): its rule never goes below the guest output's 720 short side,
+  so with the 1280x720 output on a 2772x1280 window it divides by 1. Not applied.
+- Mali experimental flags (vertexPipelineStoresAndAtomics, geometry shader, fillModeNonSolid): same defaults here, and
+  vertex memory export is already skipped on this device (see the 2026-12-03 log).
+- Adreno tooling (adrenotools, Turnip, GPU turbo): Adreno only, not used on the Mali-G925.
+- SDL audio at 10 ms callbacks (SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES 480): not applied. The log shows 63 ms gaps between
+  AAudio callbacks; with a 10 ms stream those become dropouts. Our AAudio driver already opens stereo.
+- db16cyc yield: still rejected, as in the entry above (no gain measured).
+- Latency-critical thread placement: off on Android in ShiftGlue too (measured there), consistent with our handling.
+- Specialized pipeline descriptions (the `.signs.xpso` file): not ported, needs shader specialization we do not have.
+- Event-driven waits (posix_event_driven_waits): already the default here.
+
+Changes:
+- `sdk/include/rex/ui/presentation_pacer.h` (new, from ShiftGlue, unchanged): PresentationDeadlineScheduler. The next
+  deadline is the previous one plus the period, so the cap does not drift.
+- `app/src/s4/s4_speed_diag.cpp`: with `s4_pacer_cap` on, the cap now uses that scheduler on a 60 Hz grid by default
+  (cvar `s4_pacer_cap_fixed_grid`, true). Off restores the 2026-12-02 rule. Both sleeps now use a precise tail (sleep,
+  then the last 500 us spun). The cap itself stays off by default, as before. Why it matters: the 2026-12-02 entry measured
+  the old rule holding 97 percent of steps and swaps falling from 60 to 45 a second. The fixed grid is the candidate to
+  test first: expected swaps near 60 and step count near 600 per 10 s if the game's frame fits 16.67 ms.
+- `sdk/include/rex/ui/presenter.h`, `sdk/src/ui/presenter.cpp`: `guest_output_refresh_sequence_` counts each real guest
+  frame published to the mailbox, and `GuestOutputRefreshSequence()` reads it.
+- `sdk/src/ui/vulkan/vulkan_presenter.cpp`: the "guest output in the 600 paints" line counts new or repeated frames by
+  that sequence, not by the image pointer. The earlier count was unreliable (see the entry above). Repaints are not
+  skipped: the touch-pad overlay is drawn by the presenter, so a skip could freeze it. Measurement only.
+- `THIRD_PARTY_NOTICES.md`: ShiftGlue row (BSD-3-Clause).
+
+Expected next-log lines: `[presenter] guest output in the 600 paints: N new, M repeated` with N now exact; `[s4 cap]`
+lines with held steps when `s4_pacer_cap = true`.
+
+## 2026-12-03 (second pass: shader storage reset, ring wait, display rate, audio telemetry): changes made, NOT built or run
+
+Asked: do everything possible for audio and fps, and deliver the changes as a zip. Nothing here was compiled (no Android
+NDK in the work environment). Every change is behind a cvar or is a clear bug fix; check each line in the next log.
+
+Evidence used (sonic4ep1.log, 2026-12-03, five sessions):
+- `S4 shader storage 58410A07: no valid header` in all five sessions, so the shader file is emptied at every start and
+  62 to 92 shaders are translated again. Pipeline descriptions do persist (0, 63, 127, 229, 312 on disk), so the file
+  that reads its header from the start works and the shader one does not.
+- The pipeline description file seeks to the start before reading its header (`Seek(..., SEEK_SET)`). The shader file
+  does not, and it is opened "a+b". Our reading: the header read fails when the position is not at the start, and the
+  branch that truncates the file runs. Not yet confirmed on the device.
+- `[aaudio] 10 s`: zero silence and zero underruns in every window, but callback gaps of about 63 ms and device waits of
+  up to 460 ms. The AAudio buffer is the device default (4104 frames, about 85 ms) and the ring keeps about 30 ms queued.
+  A shorter AAudio buffer would turn a 63 ms gap into an audible dropout, so the buffer change stays off.
+- `[bottleneck]`: about 695 pacer steps per 10 s against 600 at 60 Hz, guest work 0.5 to 1.5 ms per step. The Android
+  hold is active (about 350 presents held back per 10 s) and does not bring the step count down.
+- Correction: the "repeated paints" counter compares the mailbox image pointer, not the picture (see the entry above),
+  so the 21 % repeats in the earlier analysis are not evidence. The display-rate change below does not depend on it.
+
+Changes:
+- `sdk/src/graphics/vulkan/pipeline_cache.cpp`: read the shader file header from the start (seek first), log the bytes on
+  disk before the check, and flush the header when it is rewritten. Expected next-log line: `header valid` on the second
+  start, and "shader modifications to translate" falling toward zero.
+- `sdk/src/graphics/command_processor.cpp`: cvar `gpu_ring_wait_sleep_first` (Android default on). The ring thread
+  sleeps on its wakeup event from the first empty poll, as the Switch path already does, instead of polling 500 times
+  with yields. Off restores the old spin. Check CPU per thread with and without it.
+- `sdk/src/ui/vulkan/vulkan_presenter.cpp`:
+  - cvar `vulkan_android_display_rate` (Android default 60): ANativeWindow_setFrameRate, fixed source, loaded with dlsym
+    (minSdk is 29). 0 = the phone's choice. Expected line: `[display] refresh requested: 60 Hz, fixed source; result 0`.
+  - cvar `vulkan_android_prefer_fifo` (default off): FIFO with at least three images instead of MAILBOX. A/B test only.
+  - log line `[present] surface current transform ...`. A current transform other than identity means the compositor
+    rotates every frame; the pre-rotation fix from XDroid (see its PATCHES.md) would then be needed.
+- `app/src/android/s4_aaudio_driver.cpp`:
+  - the existing `[aaudio] 10 s` line now ends with the XRun count the system keeps for the stream.
+  - `[aaudio] burst N frames` log line.
+  - cvar `audio_android_buffer_bursts` (default 0 = unchanged). 2 = Google's double buffer. Try only after the ring wait
+    change shows the callback gaps falling.
+
+Not done: a Performance Hint session covering the ring and audio threads (needs thread ids registered from the SDK),
+and a FIFO test with the display rate at 120 Hz. Hint and ring-thread changes need one device run each to judge.
+
 ## 2026-12-03 (optimisation review, fork search, bounded swapchain acquire): one change, NOT run on a device
 
 Asked: optimise the Android port (fps, performance, broken audio), search the ReXGlue ports and forks for fixes, review

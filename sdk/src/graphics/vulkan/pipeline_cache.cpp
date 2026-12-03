@@ -683,6 +683,15 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
   } shader_storage_file_header;
   // 'XESH'.
   const uint32_t shader_storage_magic = 0x48534558;
+  // S4ep1-nx (Android, 2026-12-03): the file is opened "a+b", and nothing moved the read position to the start before
+  // this read (the pipeline description file does seek). When the position is not at the start, the header read fails,
+  // this branch empties the file, and every start translates the shaders again. Read from the start, and log the size
+  // on disk first so the next log shows what was there.
+  rex::filesystem::Seek(shader_storage_file_, 0, SEEK_END);
+  const int64_t shader_storage_bytes_before = rex::filesystem::Tell(shader_storage_file_);
+  rex::filesystem::Seek(shader_storage_file_, 0, SEEK_SET);
+  REXGPU_INFO("S4 shader storage {:08X}: {} bytes on disk before the header check", title_id,
+              shader_storage_bytes_before);
   if (fread(&shader_storage_file_header, sizeof(shader_storage_file_header), 1,
             shader_storage_file_) &&
       shader_storage_file_header.magic == shader_storage_magic &&
@@ -744,6 +753,8 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
     shader_storage_file_header.version_swapped = rex::byte_swap(ShaderStoredHeader::kVersion);
     fwrite(&shader_storage_file_header, sizeof(shader_storage_file_header), 1,
            shader_storage_file_);
+    // S4ep1-nx: flush the new header now, so a process that ends before the first shader write still leaves it on disk.
+    fflush(shader_storage_file_);
   }
 
   // S4ep1-nx: how much was on disk (the start-up log had no sign of it).

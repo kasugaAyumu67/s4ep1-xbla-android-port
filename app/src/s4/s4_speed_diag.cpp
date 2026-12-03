@@ -5,6 +5,7 @@
 #include <rex/bottleneck.h>
 #include <rex/cvar.h>
 #include <rex/graphics/command_processor.h>
+#include <rex/ui/presentation_pacer.h>
 #include <rex/hook.h>
 #include <rex/platform.h>
 #include <rex/logging.h>
@@ -53,6 +54,14 @@ REXCVAR_DEFINE_BOOL(s4_perf_hint, true, "S4ep1-nx",
                     "Android: report the guest's own work per frame (not the frame interval, which holds the pacer's "
                     "wait) to the Performance Hint API, so the system raises the frame thread's clocks when the work "
                     "nears 16.67 ms. Android 13 or newer; older systems log that there is no hint.");
+// S4ep1-nx (2026-12-03): the cap's deadlines. On (default): a fixed grid of 60 Hz deadlines (ShiftGlue's
+// PresentationDeadlineScheduler, see sdk/include/rex/ui/presentation_pacer.h). Off: the 2026-12-02 rule, where each
+// step's earliest time is the previous step's entry plus one period. That rule drifts later with every held step, and
+// the Poco log of 2026-12-02 showed it holding 97 percent of the steps and the swaps falling from 60 to 45 a second.
+// Only used when s4_pacer_cap is on. Still untested on the device: compare the [s4 cap] and [fps] lines both ways.
+REXCVAR_DEFINE_BOOL(s4_pacer_cap_fixed_grid, true, "S4ep1-nx",
+                    "Android: with s4_pacer_cap on, hold steps to a fixed 60 Hz grid (no drift). Off = the earlier rule "
+                    "(each step at least one period after the previous step's entry).");
 // S4ep1-nx (Android): the Present hold of s4_pacer_fix (Renut's draw.cpp), ported to the game's own Present wrapper
 // (sub_8249E2F8), which both Renut and the Vulkan path run.
 REXCVAR_DEFINE_BOOL(s4_android_pacer_hold, true, "S4ep1-nx",
@@ -65,13 +74,40 @@ uint32_t g_cap_held = 0;                      // steps that were delayed, per 10
 int64_t g_cap_waited_ns = 0;                  // time spent delaying them, per 10 s window
 int64_t g_cap_step_wait_ns = 0;               // the wait of the step being entered now (0 if none)
 
+// Sleeps until the deadline, then spins the last 500 us (ShiftGlue's SleepUntil, same tail as its presenter). The sleep
+// alone overshoots by up to about a millisecond on Android, which would move the next step's deadline.
+void SleepUntilDeadline(std::chrono::steady_clock::time_point deadline) {
+  using Clock = std::chrono::steady_clock;
+  constexpr auto kSpin = std::chrono::microseconds(500);
+  if (Clock::now() < deadline - kSpin) {
+    std::this_thread::sleep_until(deadline - kSpin);
+  }
+  while (Clock::now() < deadline) {
+    std::this_thread::yield();
+  }
+}
+
 // Returns the time of this step: the entry time, or the time after the wait if the step was too early.
 int64_t CapFrameStep(int64_t enter_ns) {
   g_cap_step_wait_ns = 0;
+  if (REXCVAR_GET(s4_pacer_cap_fixed_grid)) {
+    static rex::ui::PresentationDeadlineScheduler scheduler;  // frame thread only
+    const rex::ui::PresentationPacingDecision plan = scheduler.Plan(enter_ns, 60);
+    if (plan.wait_ns > 0) {
+      SleepUntilDeadline(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(plan.deadline_ns)));
+      const int64_t after_ns = NowNs();
+      g_cap_held++;
+      g_cap_step_wait_ns = after_ns - enter_ns;
+      g_cap_waited_ns += g_cap_step_wait_ns;
+      enter_ns = after_ns;
+    }
+    g_cap_last_enter_ns = enter_ns;
+    return enter_ns;
+  }
   if (g_cap_last_enter_ns != 0) {
     const int64_t earliest = g_cap_last_enter_ns + kFramePeriodNs;
     if (enter_ns < earliest) {
-      std::this_thread::sleep_until(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(earliest)));
+      SleepUntilDeadline(std::chrono::steady_clock::time_point(std::chrono::nanoseconds(earliest)));
       const int64_t after_ns = NowNs();
       g_cap_held++;
       g_cap_step_wait_ns = after_ns - enter_ns;

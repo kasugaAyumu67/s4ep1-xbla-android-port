@@ -37,6 +37,13 @@
 
 REXCVAR_DEFINE_BOOL(vsync, true, "GPU", "Enable vertical sync");
 
+// S4ep1-nx (Android, 2026-12-03): on Android the ring thread polled the write pointer up to 500 times, yielding between
+// polls, before it slept. The game's main thread and this thread share the CPU cores, so the poll took time from the
+// thread that sets the frame rate. The Switch path already sleeps on the event from the first empty poll. true = do
+// the same on Android (default); false = the old spin.
+REXCVAR_DEFINE_BOOL(gpu_ring_wait_sleep_first, REX_PLATFORM_ANDROID ? true : false, "GPU",
+                    "Android: sleep on the ring's wakeup event from the first empty poll instead of spinning 500 times");
+
 REXCVAR_DEFINE_BOOL(clear_memory_page_state, true, "GPU",
                     "Refresh page-valid state from GPU-written memory at frame end. "
                     "Disable for minor CPU overhead reduction, but may break memory coherency.")
@@ -231,7 +238,7 @@ void CommandProcessor::WorkerThreadMain() {
         rex::thread::Wait(write_ptr_index_event_.get(), true, std::chrono::milliseconds(5));
 #else
         // If we spin around too much, revert to a "low-power" state.
-        if (loop_count > 500) {
+        if (REXCVAR_GET(gpu_ring_wait_sleep_first) || loop_count > 500) {
           const int wait_time_ms = 5;
           rex::thread::Wait(write_ptr_index_event_.get(), true,
                             std::chrono::milliseconds(wait_time_ms));

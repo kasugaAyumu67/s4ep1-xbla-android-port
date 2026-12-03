@@ -63,7 +63,7 @@ REXCVAR_DEFINE_BOOL(audio_android_low_latency, false, "Audio",
 // 2026-12-02 showed the queue at 0 to 8 with 12 percent silence, so a 16 ms cushion did not absorb the producer's jitter).
 // Capped by audio_maxqframes (8), so the lead can never exceed 43 ms. 0 = the old behaviour (one release per frame
 // played, no top-up), used on the other platforms.
-REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 6 : 0, "Audio",
+REXCVAR_DEFINE_INT32(audio_target_depth, REX_PLATFORM_ANDROID ? 20 : 0, "Audio",
                      "Frames the driver keeps queued ahead of the device, topped up after a gap (0 = off, one release per "
                      "frame played).");
 // S4ep1-nx (2026-12-02): a short fade at each underrun and at each resume. A frame that is missing and replaced by

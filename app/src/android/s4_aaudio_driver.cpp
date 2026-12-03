@@ -1,0 +1,405 @@
+// S4ep1-nx (Android, 2026-12-03): see s4_aaudio_driver.h for why this exists and how it is paced.
+#include "android/s4_aaudio_driver.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+
+#include <sys/resource.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#include <rex/audio/conversion.h>
+#include <rex/audio/downmix.h>
+#include <rex/audio/sdl/sdl_audio_driver.h>
+#include <rex/cvar.h>
+#include <rex/logging.h>
+#include <rex/runtime.h>
+
+// Defined in the SDK's SDL audio driver and the audio system (Android defaults there).
+REXCVAR_DECLARE(bool, audio_mute);
+REXCVAR_DECLARE(int32_t, audio_target_depth);
+REXCVAR_DECLARE(int32_t, audio_underrun_fade_ms);
+REXCVAR_DECLARE(bool, audio_android_low_latency);
+REXCVAR_DECLARE(bool, audio_android_callback_nice);
+
+REXCVAR_DEFINE_BOOL(s4_android_aaudio, true, "Audio",
+                    "Android: the game's audio goes to AAudio directly, without SDL's audio stream (see "
+                    "s4_aaudio_driver.h). Off = the SDL driver, as before.");
+
+namespace s4::audio {
+
+namespace {
+
+constexpr uint32_t kSampleRate = 48000;
+
+}  // namespace
+
+S4AAudioDriver::S4AAudioDriver(rex::memory::Memory* memory, rex::thread::Semaphore* semaphore)
+    : AudioDriver(memory), semaphore_(semaphore), ring_(new float[kRingFloats]()) {}
+
+S4AAudioDriver::~S4AAudioDriver() {
+  Shutdown();
+}
+
+bool S4AAudioDriver::OpenStream() {
+  AAudioStreamBuilder* builder = nullptr;
+  aaudio_result_t result = AAudio_createStreamBuilder(&builder);
+  if (result != AAUDIO_OK || !builder) {
+    REXLOG_ERROR("[aaudio] AAudio_createStreamBuilder failed: {}", AAudio_convertResultToText(result));
+    return false;
+  }
+
+  const bool low_latency = REXCVAR_GET(audio_android_low_latency);
+  AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
+  AAudioStreamBuilder_setChannelCount(builder, int32_t(kOutChannels));
+  AAudioStreamBuilder_setSampleRate(builder, int32_t(kSampleRate));
+  AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
+  AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
+  // Normal mode by default: the ring already keeps about 30 ms queued, so AAudio's bigger buffer costs little delay and
+  // a short CPU hiccup in the game no longer becomes a gap in the sound.
+  AAudioStreamBuilder_setPerformanceMode(
+      builder, low_latency ? AAUDIO_PERFORMANCE_MODE_LOW_LATENCY : AAUDIO_PERFORMANCE_MODE_NONE);
+  // One data callback per game audio block (256 sample frames), as BioShock 1 Android does, so every callback
+  // takes exactly one block from the ring.
+  AAudioStreamBuilder_setFramesPerDataCallback(builder, int32_t(kChannelSamples));
+  // Games should declare their usage: the system then routes and sizes the stream for a game (Android docs,
+  // Oboe low-latency guide: AAUDIO_USAGE_GAME).
+  AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
+  AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
+  AAudioStreamBuilder_setDataCallback(builder, DataCallback, this);
+  AAudioStreamBuilder_setErrorCallback(builder, ErrorCallback, this);
+
+  result = AAudioStreamBuilder_openStream(builder, &stream_);
+  AAudioStreamBuilder_delete(builder);
+  if (result != AAUDIO_OK || !stream_) {
+    REXLOG_ERROR("[aaudio] AAudioStreamBuilder_openStream failed: {}", AAudio_convertResultToText(result));
+    stream_ = nullptr;
+    return false;
+  }
+
+  result = AAudioStream_requestStart(stream_);
+  if (result != AAUDIO_OK) {
+    REXLOG_ERROR("[aaudio] AAudioStream_requestStart failed: {}", AAudio_convertResultToText(result));
+    AAudioStream_close(stream_);
+    stream_ = nullptr;
+    return false;
+  }
+
+  // The rate and channels AAudio actually gave, not the ones asked for. The game's blocks are 48 kHz, 6 channels folded
+  // to 2: if the stream runs at another rate, every sound plays at the wrong speed and pitch.
+  const int32_t got_rate = AAudioStream_getSampleRate(stream_);
+  const int32_t got_channels = AAudioStream_getChannelCount(stream_);
+  REXLOG_INFO("[aaudio] stream started: asked {} Hz / {} ch, got {} Hz / {} ch, device buffer {} frames, performance {}",
+              kSampleRate, kOutChannels, got_rate, got_channels, AAudioStream_getBufferSizeInFrames(stream_),
+              low_latency ? "low latency" : "normal");
+  if (got_rate != int32_t(kSampleRate) || got_channels != int32_t(kOutChannels)) {
+    REXLOG_WARN("[aaudio] the stream did not open as asked ({} Hz, 2 ch): if the rate or channels differ, the sound "
+                "may play at the wrong speed; check the got values above",
+                kSampleRate);
+  }
+  return true;
+}
+
+void S4AAudioDriver::CloseStream() {
+  if (stream_) {
+    AAudioStream_requestStop(stream_);
+    AAudioStream_close(stream_);
+    stream_ = nullptr;
+  }
+}
+
+bool S4AAudioDriver::Initialize() {
+  {
+    std::lock_guard<std::mutex> lock(control_);
+    if (!OpenStream()) {
+      return false;
+    }
+  }
+  window_start_ = std::chrono::steady_clock::now();
+  running_.store(true, std::memory_order_release);
+  return true;
+}
+
+void S4AAudioDriver::Shutdown() {
+  if (!running_.exchange(false, std::memory_order_acq_rel)) {
+    return;
+  }
+
+  // A reopen that is in progress must end before the stream is closed, or it could reopen one over a driver that is
+  // being destroyed. It is waited for outside the lock, because that thread takes the lock too.
+  std::thread pending;
+  {
+    std::lock_guard<std::mutex> lock(control_);
+    pending = std::move(reopen_thread_);
+  }
+  if (pending.joinable()) {
+    pending.join();
+  }
+
+  // Wake the game's audio worker if it is waiting for a permit.
+  if (semaphore_) {
+    semaphore_->Release(16, nullptr);
+  }
+
+  std::lock_guard<std::mutex> lock(control_);
+  CloseStream();
+}
+
+void S4AAudioDriver::SubmitFrame(uint32_t frame_ptr) {
+  // Every call uses one permit, whether or not the block is kept.
+  permits_outstanding_.fetch_sub(1, std::memory_order_relaxed);
+  if (!running_.load(std::memory_order_acquire)) {
+    return;
+  }
+
+  float* input = memory_->TranslateVirtual<float*>(frame_ptr);
+  if (!input) {
+    return;
+  }
+
+  // Only the producer writes write_, so a relaxed load of it is enough. The consumer's read_ is acquired so this side
+  // never overwrites a block the device has not taken yet.
+  const size_t w = write_.load(std::memory_order_relaxed);
+  const size_t r = read_.load(std::memory_order_acquire);
+  if (kRingFloats - (w - r) < kBlockFloats) {
+    // The ring is full. With the top-up in TopUpPermits this does not happen in practice; the block is dropped.
+    return;
+  }
+
+  // The ring holds whole blocks at multiples of kBlockFloats and its size is a multiple of that, so a block never
+  // wraps and can be converted in one place.
+  float* dst = ring_.get() + (w & kRingMask);
+  if (REXCVAR_GET(audio_mute)) {
+    std::memset(dst, 0, kBlockFloats * sizeof(float));
+  } else {
+    // Same conversion as the SDL driver: big-endian 6 channels to interleaved stereo, with the SDK's fold and gain.
+    rex::audio::conversion::sequential_6_BE_to_interleaved_2_LE(dst, input, kChannelSamples,
+                                                                rex::audio::GetStereoFold(),
+                                                                rex::audio::GetOutputGain());
+  }
+  write_.store(w + kBlockFloats, std::memory_order_release);
+}
+
+aaudio_data_callback_result_t S4AAudioDriver::DataCallback(AAudioStream* /*stream*/, void* user_data,
+                                                           void* audio_data, int32_t num_frames) {
+  auto* self = static_cast<S4AAudioDriver*>(user_data);
+  if (!self || !audio_data || num_frames <= 0) {
+    return AAUDIO_CALLBACK_RESULT_CONTINUE;
+  }
+  self->Pull(static_cast<float*>(audio_data), num_frames);
+  return AAUDIO_CALLBACK_RESULT_CONTINUE;
+}
+
+void S4AAudioDriver::Pull(float* out, int32_t frames) {
+  if (!priority_tried_) {
+    // Once, from this thread: AAudio's own callback thread is not the game's audio worker, so the worker's nice -16
+    // does not reach it. Refused without root on some phones; the log line says which.
+    priority_tried_ = true;
+    if (REXCVAR_GET(audio_android_callback_nice)) {
+      const pid_t tid = gettid();
+      if (setpriority(PRIO_PROCESS, static_cast<id_t>(tid), -16) == 0) {
+        REXLOG_INFO("[aaudio] callback thread tid {} at nice -16", tid);
+      } else {
+        REXLOG_WARN("[aaudio] callback thread: setpriority(-16) refused for tid {}: errno {}", tid, errno);
+      }
+    }
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  if (last_callback_.time_since_epoch().count() != 0) {
+    const int64_t gap_us = std::chrono::duration_cast<std::chrono::microseconds>(now - last_callback_).count();
+    window_.max_gap_us = std::max(window_.max_gap_us, gap_us);
+  }
+  last_callback_ = now;
+  ++window_.callbacks;
+
+  const size_t want = size_t(frames) * kOutChannels;
+  const size_t r = read_.load(std::memory_order_relaxed);
+  const size_t w = write_.load(std::memory_order_acquire);
+  // Both counts are even, so n is a whole number of stereo frames.
+  const size_t n = std::min(w - r, want);
+
+  if (n > 0) {
+    const size_t pos = r & kRingMask;
+    const size_t first = std::min(n, kRingFloats - pos);
+    std::memcpy(out, ring_.get() + pos, first * sizeof(float));
+    if (n > first) {
+      std::memcpy(out + first, ring_.get(), (n - first) * sizeof(float));
+    }
+  }
+  // Publish the consumed samples only after they are copied out.
+  read_.store(r + n, std::memory_order_release);
+
+  // Underrun fades, per stereo frame. A missing frame fades the last sample out to zero over the fade length; the first
+  // audio after a gap fades in over the same time. Both are a few milliseconds, so the ear hears no step.
+  const size_t audio_frames = n / kOutChannels;
+  const uint32_t fade = uint32_t(std::max(REXCVAR_GET(audio_underrun_fade_ms), 0)) * 48u;  // 48 frames per ms
+  for (int32_t i = 0; i < frames; ++i) {
+    float* frame = out + size_t(i) * kOutChannels;
+    if (size_t(i) < audio_frames) {
+      if (silent_) {
+        silent_ = false;
+        silent_frames_ = 0;
+        fade_in_left_ = fade;
+      }
+      if (fade_in_left_ > 0) {
+        const float gain = float(fade - fade_in_left_) / float(fade);
+        frame[0] *= gain;
+        frame[1] *= gain;
+        --fade_in_left_;
+      }
+      last_sample_[0] = frame[0];
+      last_sample_[1] = frame[1];
+    } else {
+      silent_ = true;
+      fade_in_left_ = 0;
+      float gain = 0.0f;
+      if (silent_frames_ < fade) {
+        gain = 1.0f - float(silent_frames_) / float(fade);
+        ++silent_frames_;
+      }
+      frame[0] = last_sample_[0] * gain;
+      frame[1] = last_sample_[1] * gain;
+      ++window_.silent_frames;
+    }
+  }
+  window_.frames += uint64_t(frames);
+
+  TopUpPermits(r + n);
+
+  if (now - window_start_ >= std::chrono::seconds(10)) {
+    LogWindow(now);
+  }
+}
+
+void S4AAudioDriver::TopUpPermits(size_t read_after) {
+  // One permit per 256 sample frames the device took, silence included. That is what keeps the game's audio worker at
+  // the device's rate (187.5 blocks a second at 48 kHz).
+  const size_t blocks_consumed = consumed_frames_ / kChannelSamples;
+  consumed_frames_ -= blocks_consumed * kChannelSamples;
+
+  // Blocks the device still has ahead in the ring. Permits in flight count too, so the top-up does not release twice.
+  const size_t w = write_.load(std::memory_order_acquire);
+  const int32_t queued = int32_t((w - read_after) / kBlockFloats);
+  window_.min_queue = std::min(window_.min_queue, size_t(queued));
+  window_.max_queue = std::max(window_.max_queue, size_t(queued));
+
+  // After a gap the queue would never refill with one permit per block played: the new block only replaces the one just
+  // taken. The extra permits bring it back to audio_target_depth. The semaphore's own maximum caps this.
+  const int32_t target = REXCVAR_GET(audio_target_depth);
+  const int32_t outstanding = permits_outstanding_.load(std::memory_order_relaxed);
+  const int32_t extra = std::max<int32_t>(0, target - queued - outstanding);
+  const int32_t want = int32_t(blocks_consumed) + extra;
+
+  int32_t released = 0;
+  for (int32_t i = 0; i < want; ++i) {
+    if (!semaphore_->Release(1, nullptr)) {
+      break;  // the semaphore is full: the queue is at its maximum
+    }
+    ++released;
+  }
+  permits_outstanding_.fetch_add(released, std::memory_order_relaxed);
+  window_.released += uint64_t(std::max<int32_t>(0, released - int32_t(blocks_consumed)));
+}
+
+void S4AAudioDriver::LogWindow(std::chrono::steady_clock::time_point now) {
+  const double max_gap_ms = double(window_.max_gap_us) / 1000.0;
+  const uint64_t frames_with_audio = window_.frames - window_.silent_frames;
+  const double silence_pct =
+      window_.frames ? 100.0 * double(window_.silent_frames) / double(window_.frames) : 0.0;
+  REXLOG_INFO("[aaudio] 10 s: {} callbacks, {} frames with audio, {} of silence ({:.1f} %); queue {}-{} blocks; "
+              "{} permits beyond one per block; longest gap between callbacks {:.2f} ms",
+              window_.callbacks, frames_with_audio, window_.silent_frames, silence_pct,
+              window_.min_queue == SIZE_MAX ? 0 : window_.min_queue, window_.max_queue, window_.released,
+              max_gap_ms);
+  window_ = Window{};
+  window_start_ = now;
+}
+
+void S4AAudioDriver::ErrorCallback(AAudioStream* /*stream*/, void* user_data, aaudio_result_t error) {
+  REXLOG_WARN("[aaudio] stream error: {}", AAudio_convertResultToText(error));
+  if (error != AAUDIO_ERROR_DISCONNECTED) {
+    return;
+  }
+  auto* self = static_cast<S4AAudioDriver*>(user_data);
+  if (!self || !self->running_.load(std::memory_order_acquire)) {
+    return;
+  }
+  // One reopen at a time. AAudio does not allow closing or reopening from its own error callback, so this thread does it.
+  if (self->reopening_.exchange(true, std::memory_order_acq_rel)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(self->control_);
+  if (self->reopen_thread_.joinable()) {
+    // The previous reopen has set reopening_ back to false, so it is at its last line. Joining it here is safe.
+    self->reopen_thread_.join();
+  }
+  self->reopen_thread_ = std::thread([self]() {
+    {
+      std::lock_guard<std::mutex> inner(self->control_);
+      self->CloseStream();
+      if (self->running_.load(std::memory_order_acquire)) {
+        if (self->OpenStream()) {
+          REXLOG_INFO("[aaudio] stream reopened after a disconnect");
+        } else {
+          REXLOG_ERROR("[aaudio] stream could not be reopened: the game will play silence");
+        }
+      }
+    }
+    self->reopening_.store(false, std::memory_order_release);
+  });
+}
+
+// ---------------------------------------------------------------------------
+//  S4AAudioSystem
+// ---------------------------------------------------------------------------
+
+S4AAudioSystem::S4AAudioSystem(rex::runtime::FunctionDispatcher* function_dispatcher)
+    : AudioSystem(function_dispatcher) {}
+
+S4AAudioSystem::~S4AAudioSystem() = default;
+
+rex::X_STATUS S4AAudioSystem::CreateDriver(size_t index, rex::thread::Semaphore* semaphore,
+                                      rex::audio::AudioDriver** out_driver) {
+  auto driver = std::make_unique<S4AAudioDriver>(memory_, semaphore);
+  if (driver->Initialize()) {
+    *out_driver = driver.release();
+    return rex::X_STATUS(0);  // success (the SDK macro needs X_STATUS unqualified, which this namespace does not have)
+  }
+
+  // AAudio would not open or start: the SDL driver the SDK already has, so the game still makes sound.
+  REXLOG_WARN("[aaudio] AAudio did not start for client {}: falling back to the SDL audio driver", index);
+  auto sdl = std::make_unique<rex::audio::sdl::SDLAudioDriver>(memory_, semaphore);
+  if (!sdl->Initialize()) {
+    sdl->Shutdown();
+    return rex::X_STATUS(0xC0000001u);  // X_STATUS_UNSUCCESSFUL
+  }
+  *out_driver = sdl.release();
+  return rex::X_STATUS(0);  // success (the SDK macro needs X_STATUS unqualified, which this namespace does not have)
+}
+
+void S4AAudioSystem::DestroyDriver(rex::audio::AudioDriver* driver) {
+  if (auto* aaudio = dynamic_cast<S4AAudioDriver*>(driver)) {
+    aaudio->Shutdown();
+    delete aaudio;
+    return;
+  }
+  if (auto* sdl = dynamic_cast<rex::audio::sdl::SDLAudioDriver*>(driver)) {
+    sdl->Shutdown();
+    delete sdl;
+  }
+}
+
+void ConfigureAudioBackend(rex::RuntimeConfig& config) {
+  if (!REXCVAR_GET(s4_android_aaudio)) {
+    return;
+  }
+  config.audio_factory = [](rex::runtime::FunctionDispatcher* function_dispatcher)
+      -> std::unique_ptr<rex::system::IAudioSystem> {
+    return std::make_unique<S4AAudioSystem>(function_dispatcher);
+  };
+  REXLOG_INFO("[aaudio] audio output: AAudio (s4_android_aaudio on)");
+}
+
+}  // namespace s4::audio

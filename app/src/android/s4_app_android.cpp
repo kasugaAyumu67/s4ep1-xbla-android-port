@@ -14,6 +14,7 @@
 #include "s4/s4_menu.h"
 #include "android/s4_fps_android.h"
 #include "android/s4_prewarm_dialog.h"
+#include "android/s4_aaudio_driver.h"
 
 #include <filesystem>
 #include <vector>
@@ -108,6 +109,8 @@ class S4App : public rex::ReXApp {
 
   // The stored shaders are compiled at start-up, with the "Compiling shaders" screen (s4_prewarm_dialog.cpp).
   bool ShaderPrewarmOnThread() const override { return true; }
+  // S4ep1-nx (2026-12-03): the audio goes to AAudio directly (s4_aaudio_driver.h), with the SDL driver as fallback.
+  void OnPreSetup(rex::RuntimeConfig& config) override { s4::audio::ConfigureAudioBackend(config); }
 
   // The on-screen gamepad (MENU button opens the port menu). The port menu has the pad while it is open.
   bool AppOverlayOpen() const override { return s4::MenuOpen(); }

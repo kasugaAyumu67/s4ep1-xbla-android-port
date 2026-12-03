@@ -1,6 +1,7 @@
 // Android entry point of the game library (libs4ep1.so).
 // SDLActivity (SDL3) loads the library and calls SDL_main. SDL_main.h maps main() to SDL_main here.
 // The game runs in the SDK's windowed app loop (sdk/src/ui/windowed_app_main_sdl.cpp).
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_main.h>
 
 #include <android/log.h>
@@ -21,6 +22,12 @@ int main(int argc, char* argv[]) {
   // empty on Android and is not defined in this SDK, so it is not called.
   rex::memory::AndroidInitialize();
   rex::thread::AndroidInitialize();
+
+  // SDL_WaitEvent pushes a poll sentinel on every pass (SDL_WaitEventTimeoutNS, SDL_events.c). Rayman Origins found on
+  // Android that the sentinel woke the next wait at once, so the UI thread spun a core, and measured 100% -> ~0% with
+  // this hint (docs/ANDROID_PERFORMANCE.md, finding 4). Not measured on this port yet. The sentinel only matters to
+  // SDL_PollEvent loops, so it is turned off for this app.
+  SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
 
   // The name the app registered with REX_DEFINE_APP in app/src/android/s4_app_android.cpp.
   const int result = rex::ui::RunWindowedAppMain("sonic4", argc, argv);

@@ -20,12 +20,14 @@ add_library(renut SHARED
     # The game-speed line: frame pacer steps every 10 s ([s4 speed]). The Present counters in that line stay at 0
     # here: the Present hook that feeds them is Renut's (not built for Android). See docs/performance-plan.md.
     src/s4/s4_speed_diag.cpp
+    # S4ep1-nx (2026-12-03): the game's audio on AAudio directly (SDL driver as fallback).
+    src/android/s4_aaudio_driver.cpp
 )
 set_target_properties(renut PROPERTIES OUTPUT_NAME "main")
 target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # The SDK's windowed-app entry (compiled into this library) uses SDL and imgui headers.
-target_link_libraries(renut PRIVATE SDL3::SDL3 android)  # android: AThermal (thermal status for the log)
+target_link_libraries(renut PRIVATE SDL3::SDL3 android aaudio)  # android: AThermal; aaudio: the AAudio output (s4_aaudio_driver.cpp)
 target_include_directories(renut PRIVATE "${REXSDK_DIR}/thirdparty/imgui")
 
 rexglue_setup_target(renut GPU_PLUGINS xenos)

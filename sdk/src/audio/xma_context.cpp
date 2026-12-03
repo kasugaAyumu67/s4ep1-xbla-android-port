@@ -10,6 +10,7 @@
 */
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -466,9 +467,43 @@ static std::string XmaFrameCacheReport() {
   return out;
 }
 
+// S4ep1-nx (2026-12-02, sonic4_2_.log: the music and the effects sound slow, while the producer and the device both keep
+// 48 kHz exactly). The XMA streams carry their own rate (24, 32, 44.1 or 48 kHz) and nothing in this file resamples the
+// decoded frames, so a stream played at 48 kHz without the guest's own rate conversion would sound too fast, not slow.
+// This counts the frames by rate and stereo/mono, every 10 s, from the thread that decodes them. Log only.
+REXCVAR_DEFINE_BOOL(xma_android_rate_stats, REX_PLATFORM_ANDROID ? true : false, "Audio",
+                    "Android: every 10 s, the XMA frames decoded per stream rate and per stereo/mono (log only).");
+static void NoteXmaRate(int sample_rate, bool stereo) {
+  if (!REXCVAR_GET(xma_android_rate_stats)) return;
+  static std::atomic<uint64_t> frames[4][2];  // [rate index: 24k, 32k, 44.1k, 48k][mono, stereo]
+  static std::atomic<uint64_t> other{0};
+  static std::chrono::steady_clock::time_point window_start{};
+  int index = -1;
+  for (int i = 0; i < 4; ++i) {
+    if (kIdToSampleRate[i] == sample_rate) index = i;
+  }
+  if (index < 0) {
+    other.fetch_add(1, std::memory_order_relaxed);
+  } else {
+    frames[index][stereo ? 1 : 0].fetch_add(1, std::memory_order_relaxed);
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (window_start.time_since_epoch().count() == 0) {
+    window_start = now;
+    return;
+  }
+  if (now - window_start < std::chrono::seconds(10)) return;
+  window_start = now;
+  REXAPU_INFO("[xma] frames decoded in 10 s: 24k {}/{} 32k {}/{} 44.1k {}/{} 48k {}/{} other {} (mono/stereo)",
+              frames[0][0].exchange(0), frames[0][1].exchange(0), frames[1][0].exchange(0), frames[1][1].exchange(0),
+              frames[2][0].exchange(0), frames[2][1].exchange(0), frames[3][0].exchange(0), frames[3][1].exchange(0),
+              other.exchange(0));
+}
+
 // The frame in av_packet_ (PreparePacket) decoded into raw_frame_, from the cache when it can answer. 'prepared' is
 // PrepareDecoder's result (1: the codec was opened again, a fresh chain).
 bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
+  NoteXmaRate(sample_rate, stereo);
   static const bool on = REXCVAR_GET(banjo_xma_frame_cache);
   static const bool verify = REXCVAR_GET(banjo_xma_frame_cache_verify);
   if (prepared == 1) {

@@ -2,6 +2,34 @@
 
 Newest first.
 
+## 2026-12-03 (user report: crackles, music and effects slow): the log cannot yet tell why the content is slow
+
+Report: crackling, music slowed down, sound effects slowed too.
+
+What the 2026-12-02 log rules out (sonic4_2_.log):
+- The producer makes 186.7 to 188.7 frames a second (187.5 = 48000 / 256 needed): the audio that leaves the game is
+  at 48 kHz real time. The device takes 48 kHz (endpoint 6 ch, 48000 Hz). So playback speed is not set by the
+  driver or the device.
+- Silence from missing frames: 67 frames in the whole session. The crackle is the device side: callbacks stall about
+  64 ms in every 10 s window (see the previous entry).
+
+What is not known: how fast the guest's audio content is. The XMA streams carry their own rate (kIdToSampleRate:
+24k, 32k, 44.1k, 48k). Nothing in sdk/src/audio resamples the decoded frames, so the guest mix must do it. If a stream
+is played without that conversion, the sound is wrong in speed, and the direction depends on the mix. The log has no
+XMA lines at all, so this cannot be checked from it.
+
+Change (log only, Android default on):
+- sdk/src/audio/xma_context.cpp: xma_android_rate_stats. Every 10 s, "[xma] frames decoded in 10 s: 24k M/S 32k M/S
+  44.1k M/S 48k M/S other N (mono/stereo)". Counts per stream rate and channel layout, from the decoding thread.
+  Host check: the counter logic compiles and the window fires after 10 s (the output format is the stub's).
+
+What to read in the next log:
+- If only 48k appears: the streams are at 48 kHz and the slow sound comes from the mix or the game's own tempo
+  (not from the rate), so the next step is the guest mix side.
+- If 24k, 32k or 44.1k appear with real counts: the streams are not at 48 kHz, and the next change is the rate
+  conversion of the decoded frames (which needs its own test: compare a known loop's length against the rate).
+- The crackle: "[audio] device gaps" (see the previous entry).
+
 ## 2026-12-02 (device log sonic4_2_.log, 19:34 to 19:56): vsync was on, so MAILBOX was not tested; the audio stall is the audio problem
 
 What the log shows (3718 lines, 264 windows of 5 s for the guest swaps, 132 windows of 10 s for the audio):

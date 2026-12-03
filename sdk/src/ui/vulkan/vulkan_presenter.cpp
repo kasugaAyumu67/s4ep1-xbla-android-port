@@ -234,6 +234,15 @@ REXCVAR_DEFINE_BOOL(present_rhythm_stats, REX_PLATFORM_ANDROID ? true : false, "
                     "Log the interval between presents (all paints) and between new game images, in buckets of ms, "
                     "every 10 s. Log only.");
 
+// S4ep1-nx (2026-12-03): the final pass samples the game image with a linear filter, which is what blurs the picture
+// when 1280x720 is stretched to a phone screen. On: nearest-neighbour sampling, so every game pixel stays a sharp
+// block. Android default on. Off = the linear filter, as before. (Nearest is not an integer scale here, so some
+// pixels come out one screen pixel wider than others.)
+REXCVAR_DEFINE_BOOL(present_sharp_pixels, REX_PLATFORM_ANDROID ? true : false, "UI/Presenter",
+                    "Sample the game image with nearest-neighbour filtering in the final present pass (sharp, no "
+                    "blur). Off = linear filtering. Requires a restart")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
 namespace rex {
 namespace ui {
 namespace vulkan {
@@ -3000,13 +3009,15 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
   guest_output_image_sampler_bindings[0].descriptorCount = 1;
   guest_output_image_sampler_bindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
   guest_output_image_sampler_bindings[0].pImmutableSamplers = nullptr;
-  const VkSampler sampler_linear_clamp =
-      ui_samplers_->samplers()[UISamplers::kSamplerIndexLinearClampToEdge];
+  // present_sharp_pixels picks the nearest-neighbour clamp sampler; otherwise the linear one, as before.
+  const VkSampler sampler_guest_output =
+      ui_samplers_->samplers()[REXCVAR_GET(present_sharp_pixels) ? UISamplers::kSamplerIndexNearestClampToEdge
+                                                                 : UISamplers::kSamplerIndexLinearClampToEdge];
   guest_output_image_sampler_bindings[1].binding = 1;
   guest_output_image_sampler_bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
   guest_output_image_sampler_bindings[1].descriptorCount = 1;
   guest_output_image_sampler_bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-  guest_output_image_sampler_bindings[1].pImmutableSamplers = &sampler_linear_clamp;
+  guest_output_image_sampler_bindings[1].pImmutableSamplers = &sampler_guest_output;
   VkDescriptorSetLayoutCreateInfo guest_output_paint_image_descriptor_set_layout_create_info;
   guest_output_paint_image_descriptor_set_layout_create_info.sType =
       VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;

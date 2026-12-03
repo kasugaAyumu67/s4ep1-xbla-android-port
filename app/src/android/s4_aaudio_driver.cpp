@@ -350,12 +350,12 @@ S4AAudioSystem::S4AAudioSystem(rex::runtime::FunctionDispatcher* function_dispat
 
 S4AAudioSystem::~S4AAudioSystem() = default;
 
-X_STATUS S4AAudioSystem::CreateDriver(size_t index, rex::thread::Semaphore* semaphore,
+rex::X_STATUS S4AAudioSystem::CreateDriver(size_t index, rex::thread::Semaphore* semaphore,
                                       rex::audio::AudioDriver** out_driver) {
   auto driver = std::make_unique<S4AAudioDriver>(memory_, semaphore);
   if (driver->Initialize()) {
     *out_driver = driver.release();
-    return X_STATUS_SUCCESS;
+    return rex::X_STATUS(0);  // success (the SDK macro needs X_STATUS unqualified, which this namespace does not have)
   }
 
   // AAudio would not open or start: the SDL driver the SDK already has, so the game still makes sound.
@@ -363,10 +363,10 @@ X_STATUS S4AAudioSystem::CreateDriver(size_t index, rex::thread::Semaphore* sema
   auto sdl = std::make_unique<rex::audio::sdl::SDLAudioDriver>(memory_, semaphore);
   if (!sdl->Initialize()) {
     sdl->Shutdown();
-    return X_STATUS_UNSUCCESSFUL;
+    return rex::X_STATUS(0xC0000001u);  // X_STATUS_UNSUCCESSFUL
   }
   *out_driver = sdl.release();
-  return X_STATUS_SUCCESS;
+  return rex::X_STATUS(0);  // success (the SDK macro needs X_STATUS unqualified, which this namespace does not have)
 }
 
 void S4AAudioSystem::DestroyDriver(rex::audio::AudioDriver* driver) {

@@ -110,7 +110,7 @@ class S4AAudioSystem final : public rex::audio::AudioSystem {
   explicit S4AAudioSystem(rex::runtime::FunctionDispatcher* function_dispatcher);
   ~S4AAudioSystem() override;
 
-  X_STATUS CreateDriver(size_t index, rex::thread::Semaphore* semaphore,
+  rex::X_STATUS CreateDriver(size_t index, rex::thread::Semaphore* semaphore,
                              rex::audio::AudioDriver** out_driver) override;
   void DestroyDriver(rex::audio::AudioDriver* driver) override;
 };

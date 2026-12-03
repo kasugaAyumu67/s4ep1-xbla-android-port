@@ -2,6 +2,110 @@
 
 Newest first.
 
+## 2026-12-03 (user report: audio worse after v4): cushion restored to 20 blocks
+
+Report: after v4 the audio sounds worse (choppy, slow), and the visible result did not change.
+
+Correction of v4. The "queue overshoot" fix trimmed the queue from 17 to 27 blocks down to 12. The 2026-12-03 log of v4
+(before that fix) showed 0 % silence with the queue at 17 to 27 blocks, so the larger queue was absorbing the 64 ms
+callback gaps. At 12 blocks (about 64 ms) the cushion is the same length as the gap, so any gap a little longer is heard
+as a cut. The v4 fix was right in its accounting (the prefill was counted twice in the other direction), but the target
+of 12 was the wrong number.
+
+Change:
+- `audio_target_depth` on Android: 12 -> 20 blocks (about 107 ms ahead of the device).
+- `audio_maxqframes` on Android: 16 -> 32 (the semaphore maximum; BioShock 1 Android also uses 32).
+- The prefill accounting from v4 stays. With target 20 the harness shows the queue at 17 to 20 blocks and never above
+  the target. No overshoot.
+
+Cost: the sound is about 107 ms behind the picture, against about 64 ms before this change. This is the trade-off: fewer
+cuts, more delay. The cvar is the knob: set audio_target_depth in sonic4.toml to find the lowest value without cuts.
+
+Not claimed: this is not measured on a phone. The check is the next log: silence % per 10 s and the gaps over 20 ms
+(new in v5). If silence stays at 0 % and the cuts are gone, the cushion was the cause. If the sound is still slow, the
+"got X Hz" line in the start log is the next thing to read (v5 diagnostics).
+
+## 2026-12-03 (user report after v4: audio still slow and choppy): diagnostics only, no fix yet
+
+Report: "el audio se sigue escuchando mal, lento y entrecortado" after v4 (queue overshoot fixed in the harness).
+
+What the logs so far do NOT explain:
+- Choppy: the device buffer is 4104 frames (about 85 ms) in performance mode normal. A callback gap of 64 ms is shorter
+  than that buffer, so by itself it should not be heard as a cut. The gap may not be the cause of the choppiness.
+- Slow: the log printed "stream started: 48000 Hz", which is what the driver asked for, not what the device gave. If the
+  device runs at another rate, the sound plays at the wrong speed. This was never read from the stream.
+
+Added in this entry (diagnostics, no behaviour change):
+- At start: `AAudioStream_getSampleRate` and `AAudioStream_getChannelCount` are logged as "asked ... got ...". If the
+  rate or channels differ from 48 kHz and 2 channels, a warning line says so.
+- Each 10 s window: `gaps over 20 ms` and `gaps over 40 ms` count the callback gaps. A count of many long gaps means the
+  choppiness is frequent. A count of few means it is rare, and the cause is somewhere else.
+
+Not added on purpose: AAudioStream_getXRunCount. Its exact signature is not in any header available here (the NDK is
+not in this container), and a wrong signature breaks the CI build, as the X_STATUS error did.
+
+Next, depending on the new log:
+- If "got" differs from 48000: the slow sound is a rate mismatch. Fix the sample rate in the driver.
+- If gaps over 20 ms are many per 10 s: find the thread that stalls every ~64 ms.
+- If gaps are few and the sound is still choppy: the audio data is wrong (mixing, XMA decode, the fold). Compare with
+  the SDL driver: set s4_android_aaudio = false and listen to the same scene.
+
+## 2026-12-03 (log files_1, build 0.1.0-paso1 with AAudio on): audio queue overshoot fixed
+
+Log: sonic4.log, 08:05 to 08:07, 6 windows of 10 s, AAudio on (`[aaudio] stream started: 48000 Hz, 2 ch float, device
+buffer 4104 frames, performance normal`, callback thread at nice -16).
+
+Measured:
+- Audio silence: 0 % in every window after start (0.9 % in the first window only).
+- Producer: 187 to 189 frames a second (187.5 needed); busy about 2.5 %.
+- Device callbacks: gap between callbacks 63.5 to 64.1 ms in every window after start (140.7 ms in the first). The
+  same 64 ms median was in the 2026-12-02 log, before AAudio. So the device-side gap is not caused by the driver. Next
+  step: find what runs every ~64 ms (the callback thread, GC, a lock held by another thread).
+- Queue: 17 to 27 blocks (90 to 145 ms). The target was 12 blocks.
+- Paints: about 59 a second (the 60 Hz cap works; was 120). Repeats: 5 to 29 %.
+- New game frames: median 48 a second (the 2026-12-02 median was 39). Game logic: 0.9 ms of work per step, about 67
+  steps a second (frame cap off). So the limit is the render path, not the game logic.
+- Presenter acquire and present: 2.7 to 6.9 % of the time (was 5 to 56 %).
+
+Cause of the queue overshoot: `permits_outstanding_` started at 0, but the audio system gives the semaphore
+`audio_android_prefill` permits (3 on Android) at start, and SubmitFrame uses them without this driver counting them. The
+counter went to -3 for the whole session, so the top-up released 3 blocks too many and the queue sat at target + 3. The
+simulation shows the same: with target 12 the queue reached 15, and with target 6 it reached 9. The log's 17 to 27 is
+larger than +3, and this entry does not explain the rest.
+
+Fix: `Initialize()` sets `permits_outstanding_` to the prefill (`audio_android_prefill`, read through REXCVAR_GET).
+Harness, same scenario: before the fix the queue reached 15 (target 12); after the fix it reaches 12. The check that the
+queue never passes target + 1 fails before and passes after. Real-header syntax check of s4_aaudio_driver.cpp passes.
+
+Not resolved in this entry:
+- The "permits beyond one per block" counter in the `[aaudio] 10 s` line reads about 1 per callback, which does not
+  match a flat queue. Its definition needs review before it is used to judge the top-up.
+- The 64 ms device gap: see above.
+- The 50 % draw-resolution test (see the web search note): the render path is the limit, so this is the next A/B.
+
+## 2026-12-03 (CI build fix): the android-native run failed on the audio driver header; fixed
+
+GitHub Actions run 47022349940 (android-native, job "Falló la compilación del juego para arm64") stopped at
+`CMakeFiles/renut.dir/src/android/s4_app_android.cpp.o`: `app/src/android/s4_aaudio_driver.h:113: unknown type name
+'X_STATUS'; did you mean 'rex::X_STATUS'?`. Every other changed file had compiled in that run (memory_posix.cpp,
+presenter.cpp, audio_system.cpp, sdl_audio_driver.cpp). The test harness had hidden the error because its stub put
+X_STATUS in the global namespace.
+
+Fix:
+- `s4_aaudio_driver.h` and `.cpp`: `rex::X_STATUS` in the signature of `CreateDriver`.
+- `s4_aaudio_driver.cpp`: the SDK macros `X_STATUS_SUCCESS` and `X_STATUS_UNSUCCESSFUL` expand to an unqualified
+  `X_STATUS`, which is not visible in `s4::audio`. Replaced with `rex::X_STATUS(0)` and `rex::X_STATUS(0xC0000001u)`.
+- The harness stub now declares X_STATUS in namespace rex, as the SDK does.
+
+Verified this time against the real SDK headers, not only the stubs: `g++ -std=c++23 -fsyntax-only` on
+`s4_aaudio_driver.cpp` passes with the SDK include paths and thirdparty includes; only the NDK header
+`aaudio/AAudio.h` is stubbed. `s4_app_android.cpp` cannot be checked here (it needs the generated
+`generated/renut_init.h` from the build).
+
+Also checked: the SDL main loop uses SDL_WaitEvent (windowed_app_context_sdl.cpp), not a polling loop, so
+SDL_POLL_SENTINEL from Rayman Origins does not apply to this port. The note in the 2026-12-03 second-pass entry that
+it "needs a touch wakeup" is superseded.
+
 ## 2026-12-03 (second pass): baseline from the 2026-12-02 log, memory commit, audio depth; NOT built or run
 
 Correction. The first entry of this day quoted "about 12 % silence" and "queue 0 to 8" as the old numbers. Those came

@@ -29,6 +29,11 @@ int main(int argc, char* argv[]) {
   // SDL_PollEvent loops, so it is turned off for this app.
   SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
 
+  // Landscape only. SDL's Android activity picks the screen orientation when the window is created, from this hint.
+  // Without it, a resizable window asks for SCREEN_ORIENTATION_FULL_USER, which allows portrait (SDLActivity.java,
+  // setOrientationBis). Both landscape directions stay allowed; the manifest's sensorLandscape keeps portrait out.
+  SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+
   // The name the app registered with REX_DEFINE_APP in app/src/android/s4_app_android.cpp.
   const int result = rex::ui::RunWindowedAppMain("sonic4", argc, argv);
   __android_log_print(ANDROID_LOG_INFO, "S4ep1NX", "RunWindowedAppMain returned %d", result);

@@ -2,6 +2,24 @@
 
 Newest first.
 
+## 2026-12-04 (tarde): orientacion horizontal fija y botones X e Y
+
+Pedido: solo horizontal, y botones X e Y al lado del salto.
+
+- **Orientacion.** El manifiesto ya tenia `sensorLandscape`, pero SDL3 decide la orientacion al crear la ventana: sin
+  `SDL_HINT_ORIENTATIONS`, una ventana redimensionable pide `SCREEN_ORIENTATION_FULL_USER`, que permite vertical
+  (`sdk/thirdparty/sdl3/android-project/.../SDLActivity.java`, `setOrientationBis`). Cambio: el hint
+  `"LandscapeLeft LandscapeRight"` en `app/src/android/s4_entry_android.cpp`, junto al hint de sondeo. Sigue permitido
+  el giro entre los dos sentidos horizontales. Para uno solo: `android:screenOrientation="landscape"` en el manifiesto.
+- **X e Y.** En `app/src/android/s4_touch_pad.cpp`: X (`SDL_GAMEPAD_BUTTON_WEST`) a la izquierda del salto, Y
+  (`SDL_GAMEPAD_BUTTON_NORTH`) encima. Radio 0,085 h, separacion 0,22 h desde el centro del salto. Zona de toque, dibujo
+  (anillo, amarillo al pulsar) y etiqueta. Geometria comprobada en 2772x1280, 2400x1080 y 2340x1080: sin solapes, a
+  14-17 px del boton A, dentro de la pantalla.
+- **Pendiente:** no compilado (faltan las cabeceras de ImGui y el NDK en esta maquina). Probar en el telefono: que no
+  gire a vertical y que X e Y envien botones (linea `[pad] botones 0x...` en el log).
+
+---
+
 ## 2026-12-04 (noche): reloj de audio (pacer) por defecto, scanner de shaders, A/B en host
 
 Pedido: portar lo util de los repos NFSMW y Carbon 360, y el audio.

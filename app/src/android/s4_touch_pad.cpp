@@ -1,7 +1,8 @@
 // S4ep1-nx, Android: the on-screen gamepad.
 //
 // Layout (reference art): an analog stick bottom left (the knob follows the finger), one action button (A) bottom
-// right, and three buttons top right: MENU, BACK and PAUSE. MENU opens the port menu on a tap (the port menu's
+// right, X to its left and Y above it (SDL's WEST and NORTH: the Xbox X and Y), and three buttons top right: MENU,
+// BACK and PAUSE. MENU opens the port menu on a tap (the port menu's
 // FPS counter and other choices are only reachable through it).
 //
 // The stick is analog: its vector goes to the pad's left stick, scaled by how far the finger is from the centre. The
@@ -79,6 +80,8 @@ struct Layout {
   Circle pause{};   // the box's half size
   Circle back{};    // the BACK button's ring
   Circle menu{};    // the MENU button's ring (opens the port menu)
+  Circle x_btn{};   // X (SDL_GAMEPAD_BUTTON_WEST), left of the jump button
+  Circle y_btn{};   // Y (SDL_GAMEPAD_BUTTON_NORTH), above the jump button
 };
 
 // Fractions of the screen, measured on the reference layout (2772 x 1280).
@@ -91,6 +94,9 @@ Layout MakeLayout(float w, float h) {
   L.pause = {0.940f * w, 0.104f * h, 0.047f * h};
   L.back = {0.820f * w, 0.104f * h, 0.047f * h};
   L.menu = {0.700f * w, 0.104f * h, 0.047f * h};
+  // X and Y: 0.22 h from the jump button's centre, so the rings do not touch (the sum of the radii is 0.207 h).
+  L.x_btn = {L.action.x - 0.22f * h, L.action.y, 0.085f * h};
+  L.y_btn = {L.action.x, L.action.y - 0.22f * h, 0.085f * h};
   return L;
 }
 
@@ -105,6 +111,8 @@ Layout Scale(const Layout& L, float k) {
   S.pause = scale(L.pause);
   S.back = scale(L.back);
   S.menu = scale(L.menu);
+  S.x_btn = scale(L.x_btn);
+  S.y_btn = scale(L.y_btn);
   return S;
 }
 
@@ -115,7 +123,7 @@ bool Inside(const Circle& c, float x, float y, float scale = 1.0f) {
   return dx * dx + dy * dy <= r * r;
 }
 
-enum class Area : uint8_t { kNone, kDpad, kAction, kPause, kBack, kMenu };
+enum class Area : uint8_t { kNone, kDpad, kAction, kPause, kBack, kMenu, kX, kY };
 
 Area HitTest(const Layout& L, float x, float y) {
   if (Inside(L.back, x, y, 1.1f)) return Area::kBack;
@@ -123,6 +131,8 @@ Area HitTest(const Layout& L, float x, float y) {
   if (Inside(L.pause, x, y, 1.25f)) return Area::kPause;
   if (Inside(L.dpad, x, y)) return Area::kDpad;
   if (Inside(L.action, x, y)) return Area::kAction;
+  if (Inside(L.x_btn, x, y)) return Area::kX;
+  if (Inside(L.y_btn, x, y)) return Area::kY;
   return Area::kNone;
 }
 
@@ -222,6 +232,10 @@ void ComputeOutput(const Layout& L, Clock::time_point now, uint32_t& buttons, in
   for (const Pointer& p : g_pointers) {
     if (p.area == Area::kAction) {
       buttons |= 1u << SDL_GAMEPAD_BUTTON_SOUTH;
+    } else if (p.area == Area::kX) {
+      buttons |= 1u << SDL_GAMEPAD_BUTTON_WEST;
+    } else if (p.area == Area::kY) {
+      buttons |= 1u << SDL_GAMEPAD_BUTTON_NORTH;
     } else if (p.area == Area::kDpad) {
       float ax = 0.0f;
       float ay = 0.0f;
@@ -340,6 +354,14 @@ void DrawArt(ImDrawList* dl, const Layout& D, float k) {
   // MENU: the same ring as BACK, with its label.
   Quad(dl, a.action_ring.get(), D.menu.x, D.menu.y, D.menu.r / kRingFill);
 
+  // X and Y: the same ring, yellow while held.
+  const bool x_held = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_WEST)) != 0;
+  const bool y_held = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_NORTH)) != 0;
+  Quad(dl, a.action_ring.get(), D.x_btn.x, D.x_btn.y, D.x_btn.r / kRingFill);
+  if (x_held) Quad(dl, a.yellow_ring.get(), D.x_btn.x, D.x_btn.y, D.x_btn.r / kRingFill);
+  Quad(dl, a.action_ring.get(), D.y_btn.x, D.y_btn.y, D.y_btn.r / kRingFill);
+  if (y_held) Quad(dl, a.yellow_ring.get(), D.y_btn.x, D.y_btn.y, D.y_btn.r / kRingFill);
+
   // Pause.
   Quad(dl, a.pause.get(), D.pause.x, D.pause.y, D.pause.r / kPauseFill);
 }
@@ -352,6 +374,12 @@ void DrawLabels(const Layout& D, float k) {
   const ImVec2 ms = ImGui::CalcTextSize("MENU");
   ImGui::GetBackgroundDrawList()->AddText(ImVec2(D.menu.x - ms.x * 0.5f, D.menu.y - ms.y * 0.5f),
                                           IM_COL32(255, 255, 255, 230), "MENU");
+  const ImVec2 xs = ImGui::CalcTextSize("X");
+  ImGui::GetBackgroundDrawList()->AddText(ImVec2(D.x_btn.x - xs.x * 0.5f, D.x_btn.y - xs.y * 0.5f),
+                                          IM_COL32(255, 255, 255, 230), "X");
+  const ImVec2 ys = ImGui::CalcTextSize("Y");
+  ImGui::GetBackgroundDrawList()->AddText(ImVec2(D.y_btn.x - ys.x * 0.5f, D.y_btn.y - ys.y * 0.5f),
+                                          IM_COL32(255, 255, 255, 230), "Y");
   ImGui::PopFont();
 }
 
@@ -370,6 +398,12 @@ void DrawPlain(ImDrawList* dl, const Layout& D, float k) {
   dl->AddCircle(ImVec2(D.back.x, D.back.y), D.back.r, edge, 48, 2.5f);
   dl->AddCircleFilled(ImVec2(D.menu.x, D.menu.y), D.menu.r, fill, 48);
   dl->AddCircle(ImVec2(D.menu.x, D.menu.y), D.menu.r, edge, 48, 2.5f);
+  const bool x_held = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_WEST)) != 0;
+  const bool y_held = (g_sent_buttons & (1u << SDL_GAMEPAD_BUTTON_NORTH)) != 0;
+  dl->AddCircleFilled(ImVec2(D.x_btn.x, D.x_btn.y), D.x_btn.r, x_held ? fill_on : fill, 48);
+  dl->AddCircle(ImVec2(D.x_btn.x, D.x_btn.y), D.x_btn.r, edge, 48, 2.5f);
+  dl->AddCircleFilled(ImVec2(D.y_btn.x, D.y_btn.y), D.y_btn.r, y_held ? fill_on : fill, 48);
+  dl->AddCircle(ImVec2(D.y_btn.x, D.y_btn.y), D.y_btn.r, edge, 48, 2.5f);
   dl->AddRect(ImVec2(D.pause.x - D.pause.r, D.pause.y - D.pause.r), ImVec2(D.pause.x + D.pause.r, D.pause.y + D.pause.r),
               edge, 4.0f, 0, 2.0f);
   (void)k;

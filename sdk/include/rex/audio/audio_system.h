@@ -80,6 +80,10 @@ class AudioSystem : public system::IAudioSystem {
   runtime::FunctionDispatcher* function_dispatcher_ = nullptr;
   std::unique_ptr<XmaDecoder> xma_decoder_;
   uint32_t queued_frames_;
+  // S4ep1-nx: the permits released to each client when it registers. Every platform but Android releases the whole
+  // queue (queued_frames_), as before. On Android it is audio_android_prefill (clamped to the queue), so the game's
+  // audio starts with a few frames ready and does not run ahead at start. Set in the constructor.
+  uint32_t initial_permits_ = 0;
 
   std::atomic<bool> worker_running_ = {false};
   system::object_ref<system::XHostThread> worker_thread_;

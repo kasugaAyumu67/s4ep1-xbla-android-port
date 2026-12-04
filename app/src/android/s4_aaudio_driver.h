@@ -73,7 +73,8 @@ class S4AAudioDriver final : public rex::audio::AudioDriver {
   // Producer writes write_, consumer writes read_. Each is monotonic and masked only when indexing.
   alignas(64) std::atomic<size_t> write_{0};
   alignas(64) std::atomic<size_t> read_{0};
-  // Permits released to the semaphore that SubmitFrame has not yet used.
+  // Permits in the semaphore that SubmitFrame has not yet used: initial_permits() at start, then what TopUpPermits
+  // releases, less one per SubmitFrame. Starts from the real count, so the target is held exactly.
   std::atomic<int32_t> permits_outstanding_{0};
   // S4ep1-nx (Android, 2026-12-04): the device's last pull (steady_clock ns, 0 = none yet), and the time the producer
   // spent waiting for room in the queue since the last 10 s line (us). Read by SubmitFrame and LogWindow.
@@ -81,7 +82,9 @@ class S4AAudioDriver final : public rex::audio::AudioDriver {
   std::atomic<uint64_t> room_wait_us_{0};
 
   // Consumer-only state.
-  size_t consumed_frames_ = 0;  // sample frames the device took that do not make a whole block yet
+  // Sample frames the device took that do not make a whole block yet. Used only when audio_target_depth is 0 (off), where
+  // each block played releases one permit; with the target on, the deficit alone does the job (TopUpPermits).
+  size_t consumed_frames_ = 0;
   float last_sample_[kOutChannels] = {};
   uint32_t silent_frames_ = 0;  // silent sample frames in a row (the fade-out runs over this many)
   uint32_t fade_in_left_ = 0;   // sample frames of the fade-in still to apply

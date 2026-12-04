@@ -33,3 +33,8 @@ int32_t AAudioStream_getBufferSizeInFrames(AAudioStream*);
 void AAudioStreamBuilder_setFramesPerDataCallback(AAudioStreamBuilder*, int32_t);
 void AAudioStreamBuilder_setUsage(AAudioStreamBuilder*, int32_t);
 void AAudioStreamBuilder_setContentType(AAudioStreamBuilder*, int32_t);
+int32_t AAudioStream_getSampleRate(AAudioStream*);
+int32_t AAudioStream_getChannelCount(AAudioStream*);
+int32_t AAudioStream_getFramesPerBurst(AAudioStream*);
+aaudio_result_t AAudioStream_setBufferSizeInFrames(AAudioStream*, int32_t);
+int32_t AAudioStream_getXRunCount(AAudioStream*);

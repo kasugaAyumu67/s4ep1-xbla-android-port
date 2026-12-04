@@ -11,9 +11,20 @@
 
 #include <rex/audio/audio_driver.h>
 
+#include <atomic>
+
 namespace rex::audio {
 
-AudioDriver::AudioDriver(memory::Memory* memory) : memory_(memory) {}
+namespace {
+std::atomic<uint32_t> g_pending_initial_permits{0};
+}  // namespace
+
+void AudioDriver::SetPendingInitialPermits(uint32_t count) {
+  g_pending_initial_permits.store(count, std::memory_order_release);
+}
+
+AudioDriver::AudioDriver(memory::Memory* memory)
+    : memory_(memory), initial_permits_(g_pending_initial_permits.exchange(0, std::memory_order_acq_rel)) {}
 
 AudioDriver::~AudioDriver() = default;
 

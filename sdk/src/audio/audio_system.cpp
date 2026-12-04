@@ -95,10 +95,16 @@ AudioSystem::AudioSystem(runtime::FunctionDispatcher* function_dispatcher)
       static_cast<uint32_t>(kMaximumQueuedFrames),
       std::max(static_cast<uint32_t>(REXCVAR_GET(audio_maxqframes)), static_cast<uint32_t>(4)));
 
+#if REX_PLATFORM_ANDROID
+  // S4ep1-nx: the frames made ahead at start (audio_android_prefill). Released per client in RegisterClient, so the count
+  // a driver starts from is the one released here, not a side effect of a Release that is refused (see RegisterClient).
+  initial_permits_ = std::min(queued_frames_, static_cast<uint32_t>(std::max(REXCVAR_GET(audio_android_prefill), 0)));
+#else
+  initial_permits_ = queued_frames_;
+#endif
+
   for (size_t i = 0; i < kMaximumClientCount; ++i) {
-    // S4ep1-nx: the first count is the frames made ahead at start (audio_android_prefill, Android only by default).
-    const uint32_t prefill = std::min(queued_frames_, static_cast<uint32_t>(std::max(REXCVAR_GET(audio_android_prefill), 0)));
-    client_semaphores_[i] = rex::thread::Semaphore::Create(prefill, queued_frames_);
+    client_semaphores_[i] = rex::thread::Semaphore::Create(0, queued_frames_);
     assert_not_null(client_semaphores_[i]);
     wait_handles_[i] = client_semaphores_[i].get();
   }
@@ -352,8 +358,14 @@ X_STATUS AudioSystem::RegisterClient(uint32_t callback, uint32_t callback_arg, s
                queued_frames_);
 
   auto client_semaphore = client_semaphores_[index].get();
-  auto ret = client_semaphore->Release(queued_frames_, nullptr);
-  assert_true(ret);
+  // S4ep1-nx: release exactly initial_permits_ (zero is not a valid release, so none is made then). The old code released
+  // the whole queue, which the semaphore refused on Android (prefill + queue > maximum): the prefill worked only by that
+  // refusal, and the driver's count started at zero while 3 permits were really there.
+  if (initial_permits_ > 0) {
+    auto ret = client_semaphore->Release(initial_permits_, nullptr);
+    assert_true(ret);
+  }
+  AudioDriver::SetPendingInitialPermits(initial_permits_);
 
   AudioDriver* driver;
   auto result = CreateDriver(index, client_semaphore, &driver);
@@ -499,8 +511,11 @@ bool AudioSystem::Restore(stream::ByteStream* stream) {
     client.in_use = true;
 
     auto client_semaphore = client_semaphores_[id].get();
-    auto ret = client_semaphore->Release(queued_frames_, nullptr);
-    assert_true(ret);
+    if (initial_permits_ > 0) {
+      auto ret = client_semaphore->Release(initial_permits_, nullptr);
+      assert_true(ret);
+    }
+    AudioDriver::SetPendingInitialPermits(initial_permits_);
 
     AudioDriver* driver = nullptr;
     auto status = CreateDriver(id, client_semaphore, &driver);

@@ -2,6 +2,40 @@
 
 Newest first.
 
+## 2026-12-04 (audio permit accounting rebased on the 2026-12-04 tree; corrections to the earlier analysis)
+
+Base: the XBLA tree that came in after the last entry (its own 2026-12-04 entry, v2 with queue margin and pacer alternate
+off by default). It still had the permit bug: initial_permits never set, consumed_frames_ never incremented, and the
+top-up released its consumed term on top of the deficit.
+
+Evidence, harness (tests/audio, the command in RUN.txt), before the change: max queue 23 blocks, target 20, FAIL.
+After the change: max queue 20, min queue after recovery 17, ALL CHECKS PASSED. Target off (0): no stall, queue
+stays at the semaphore maximum after a gap (original design of that mode, not fixed, not the default).
+
+What the bug does, corrected. Steady state of the old rule, with queued Q, outstanding O and S = Q + O: each block the
+device takes lowers S by one, and the old rule then releases one more, so S settles at target + 1 (not unbounded). With
+the 3-block prefill counted as zero, the driver's view is off by 3 more: target + 4 in total. The harness shows target
++ 3 (23 against 20), which is the same effect. So the bug explains a queue about 3 to 4 blocks (about 20 ms) above the
+target. It does NOT explain the 41 to 51 blocks on the 2026-12-03 device log. An earlier note in this session said the
+queue "fills to the semaphore maximum" from the same double count: that was wrong, and it is withdrawn. The 41 to 51
+blocks remain unexplained and need a device log with the new counters.
+
+Changes on this base (app/src/android/s4_aaudio_driver.{h,cpp}, plus the SDK and test files of the same change):
+- permits_outstanding_ starts at initial_permits() (AudioSystem releases the prefill and passes it on).
+- consumed_frames_ is incremented in Pull and used only when audio_target_depth is 0.
+- TopUpPermits: with the target on, the deficit only; with it off, one permit per block played.
+- The 10 s line now says "permits released by the top-up" (it was "permits beyond one per block").
+- tests/audio/stubs: AAudioStream_getFramesPerBurst, setBufferSizeInFrames, getXRunCount declared (the new driver uses
+  them). test.cpp defines them for the harness.
+- SDK: audio_driver.{h,cpp}, audio_system.{h,cpp}, sdl_audio_driver.cpp (same rule as AAudio).
+
+Checked, not proven: the SDK audio files and the AAudio driver pass a syntax check against the real SDK headers (C++23,
+g++ 13). No full build (NDK, CMake, codegen). Nothing on a phone.
+
+Not changed in this entry: the queue margin and pacer-alternate experiments (left off, as in v2).
+
+Next: the 41 to 51 block queue needs a device log with the counters of this build; then decide on the margin.
+
 ## 2026-12-04 (second log, user report: game at 5 to 11 fps): both changes OFF by default
 
 Log sonic4.log (238 lines, after the 00:59 changes): pacer steps 285 to 305 per 10 s (before: 670 to 775), guest swaps 7 to 11

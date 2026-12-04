@@ -99,13 +99,15 @@ namespace {
 std::atomic<int32_t> g_permits{0};
 uint64_t g_topped_up = 0;  // permits released beyond the one per frame played, per 10 s window
 
-// Releases the permits for `consumed` frames played (0 or 1), plus those needed to bring the queue back to the target
-// depth. Returns the number released.
+// Releases the permits that bring the queue back to the target depth. With the target on, the deficit is the whole answer:
+// a frame the device took drops the queue by one, so it is already in the deficit (adding `consumed` as well would count
+// it twice and fill the queue to the semaphore's maximum). With the target off (0), one permit per frame played
+// (`consumed`). Returns the number released.
 int32_t ReleaseWithTopUp(rex::thread::Semaphore* semaphore, size_t queued, int32_t consumed) {
   const int32_t target = REXCVAR_GET(audio_target_depth);
   const int32_t permits = g_permits.load(std::memory_order_relaxed);
   const int32_t deficit = target - int32_t(queued) - permits;
-  const int32_t want = consumed + std::max<int32_t>(0, deficit);
+  const int32_t want = target > 0 ? std::max<int32_t>(0, deficit) : consumed;
   int32_t released = 0;
   for (int32_t i = 0; i < want; ++i) {
     if (!semaphore->Release(1, nullptr)) break;  // the semaphore is full: the queue is at its maximum
@@ -305,6 +307,8 @@ SDLAudioDriver::~SDLAudioDriver() {
 }
 
 bool SDLAudioDriver::Initialize() {
+  // The permits the system released before this driver existed are counted from the start (see ReleaseWithTopUp).
+  g_permits.store(int32_t(initial_permits()), std::memory_order_relaxed);
   // Set audio category for proper OS audio handling
   SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
 #if REX_PLATFORM_ANDROID

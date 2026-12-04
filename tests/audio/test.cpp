@@ -56,6 +56,9 @@ aaudio_result_t AAudioStream_close(AAudioStream*) { return AAUDIO_OK; }
 int32_t AAudioStream_getBufferSizeInFrames(AAudioStream*) { return 192; }
 int32_t AAudioStream_getSampleRate(AAudioStream*) { return 48000; }
 int32_t AAudioStream_getChannelCount(AAudioStream*) { return 2; }
+int32_t AAudioStream_getFramesPerBurst(AAudioStream*) { return 192; }
+aaudio_result_t AAudioStream_setBufferSizeInFrames(AAudioStream*, int32_t) { return AAUDIO_OK; }
+int32_t AAudioStream_getXRunCount(AAudioStream*) { return 0; }
 
 using s4::audio::S4AAudioDriver;
 static int g_failures = 0;
@@ -76,7 +79,10 @@ int main() {
   rex::thread::Semaphore sem;
   sem.count = 3; sem.max = 32;  // prefill 3, maximum 16 (Android audio_maxqframes default)
 
+  // As AudioSystem::RegisterClient does: the prefill is released, and the next driver takes that count as its start.
+  rex::audio::AudioDriver::SetPendingInitialPermits(3);
   S4AAudioDriver drv(nullptr, &sem);
+  CHECK(drv.initial_permits() == 3, "driver starts from the prefill the system released");
   CHECK(drv.Initialize(), "Initialize opens and starts");
   CHECK(drv.running_.load(), "running after Initialize");
 
@@ -126,6 +132,7 @@ int main() {
 
   // Fade check: silence right after audio must start at the last sample and fall to zero, with no step.
   // Build a fresh driver run: 1 callback of audio, then an empty ring.
+  rex::audio::AudioDriver::SetPendingInitialPermits(0);
   S4AAudioDriver d2(nullptr, &sem);
   CHECK(d2.Initialize(), "second driver initializes");
   sem.count = 8;

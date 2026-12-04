@@ -2,6 +2,12 @@
 
 Mistakes and wrong conclusions from this port, newest first. Reviewed with Mark at wrap-up, then moved into the skills.
 
+- 2026-12-04: a Release that the semaphore refuses returns false and does nothing. Code that depends on it (here, the
+  prefill: create with 3, release 32 on a maximum of 32) works by accident and nothing shows it. The driver's own count
+  then started at 0 while 3 permits existed, and the queue ran 3 blocks over for the whole session. Write down the count
+  you expect, release exactly that, and check the return value. Also: releasing one permit per block played AND the
+  deficit to the target counts each block twice; the deficit alone is the right rule when the target is on.
+
 - 2026-12-02 (late): the perf hint code in s4_speed_diag.cpp was behind __ANDROID_API__ >= 33 while the build uses
   android-28, so it was compiled out and the log had no "[s4 hint]" line. A feature guarded by the API level has to be
   checked against the platform the build actually passes. The hint also reported the frame interval, which held the

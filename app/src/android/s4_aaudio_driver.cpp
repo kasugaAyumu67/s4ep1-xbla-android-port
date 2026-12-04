@@ -134,6 +134,9 @@ void S4AAudioDriver::CloseStream() {
 }
 
 bool S4AAudioDriver::Initialize() {
+  // The permits already in the semaphore (released by AudioSystem::RegisterClient before this driver existed). They are
+  // counted here, before the stream can call back, so the top-up sees the real number from the first callback.
+  permits_outstanding_.store(int32_t(initial_permits()), std::memory_order_relaxed);
   {
     std::lock_guard<std::mutex> lock(control_);
     if (!OpenStream()) {
@@ -324,6 +327,7 @@ void S4AAudioDriver::Pull(float* out, int32_t frames) {
     }
   }
   window_.frames += uint64_t(frames);
+  consumed_frames_ += size_t(frames);
 
   TopUpPermits(r + n);
 
@@ -333,8 +337,7 @@ void S4AAudioDriver::Pull(float* out, int32_t frames) {
 }
 
 void S4AAudioDriver::TopUpPermits(size_t read_after) {
-  // One permit per 256 sample frames the device took, silence included. That is what keeps the game's audio worker at
-  // the device's rate (187.5 blocks a second at 48 kHz).
+  // Sample frames the device took, silence included, in whole blocks (the game makes one block per permit).
   const size_t blocks_consumed = consumed_frames_ / kChannelSamples;
   consumed_frames_ -= blocks_consumed * kChannelSamples;
 
@@ -344,12 +347,16 @@ void S4AAudioDriver::TopUpPermits(size_t read_after) {
   window_.min_queue = std::min(window_.min_queue, size_t(queued));
   window_.max_queue = std::max(window_.max_queue, size_t(queued));
 
-  // After a gap the queue would never refill with one permit per block played: the new block only replaces the one just
-  // taken. The extra permits bring it back to audio_target_depth. The semaphore's own maximum caps this.
+  // With the target on, the invariant is: blocks queued plus permits outstanding (released, not yet made into blocks)
+  // are held at audio_target_depth. A block the device takes drops the queue by one, so the deficit already is the one
+  // permit that replaces it, and after a gap it refills the queue in one go. Adding one permit per block played as well
+  // would count each block twice: the extra permits accumulate across callbacks and the queue grows past the target
+  // (the 2026-12-04 log: 41 to 51 blocks against a target of 20). With the target off (0), one permit per block played.
+  // The semaphore's own maximum caps any single release (Release fails when the count would pass it).
   const int32_t target = REXCVAR_GET(audio_target_depth);
   const int32_t outstanding = permits_outstanding_.load(std::memory_order_relaxed);
-  const int32_t extra = std::max<int32_t>(0, target - queued - outstanding);
-  const int32_t want = int32_t(blocks_consumed) + extra;
+  const int32_t want = target > 0 ? std::max<int32_t>(0, target - queued - outstanding)
+                                  : int32_t(blocks_consumed);
 
   int32_t released = 0;
   for (int32_t i = 0; i < want; ++i) {
@@ -359,7 +366,7 @@ void S4AAudioDriver::TopUpPermits(size_t read_after) {
     ++released;
   }
   permits_outstanding_.fetch_add(released, std::memory_order_relaxed);
-  window_.released += uint64_t(std::max<int32_t>(0, released - int32_t(blocks_consumed)));
+  window_.released += uint64_t(released);
 }
 
 void S4AAudioDriver::LogWindow(std::chrono::steady_clock::time_point now) {
@@ -371,7 +378,7 @@ void S4AAudioDriver::LogWindow(std::chrono::steady_clock::time_point now) {
   const int32_t xruns = stream_ ? AAudioStream_getXRunCount(stream_) : -1;
   const double room_wait_ms = double(room_wait_us_.exchange(0, std::memory_order_relaxed)) / 1000.0;
   REXLOG_INFO("[aaudio] 10 s: {} callbacks, {} frames with audio, {} of silence ({:.1f} %); queue {}-{} blocks "
-              "(target {} + margin {}); the game's worker waited {:.1f} ms for room; {} permits beyond one per block; "
+              "(target {} + margin {}); the game's worker waited {:.1f} ms for room; {} permits released by the top-up; "
               "longest gap between callbacks {:.2f} ms; XRuns so far {}",
               window_.callbacks, frames_with_audio, window_.silent_frames, silence_pct,
               window_.min_queue == SIZE_MAX ? 0 : window_.min_queue, window_.max_queue,

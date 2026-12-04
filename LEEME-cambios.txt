@@ -1,0 +1,10 @@
+s4ep1 - cambios de audio y rendimiento (2026-12-04, a partir del log y el video de fles.zip)
+
+Archivos cambiados (rutas relativas al repo):
+- app/src/android/s4_aaudio_driver.cpp / .h : contrapresion de la cola de audio (cvar audio_android_queue_margin, por defecto 4)
+- app/src/s4/s4_speed_diag.cpp              : el hold de Present ya no retiene dos seguidos
+- docs/progress-log.md                      : entrada 2026-12-04 con la evidencia y lo que debe verse en el siguiente log
+
+Aplicar: copiar los archivos sobre el repo (o `git apply s4ep1-audio-rendimiento-2026-12-04.patch`).
+Sin compilar: no hay NDK en el entorno de trabajo. Probar con el build de Android y revisar las lineas [aaudio] 10 s y [s4 speed].
+Para revertir: audio_android_queue_margin = 0 y s4_android_pacer_hold = false.

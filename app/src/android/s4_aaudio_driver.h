@@ -49,6 +49,7 @@ class S4AAudioDriver final : public rex::audio::AudioDriver {
   // Device side, on AAudio's own thread only.
   void Pull(float* out, int32_t frames);
   void TopUpPermits(size_t read_after);
+  void WaitForQueueRoom();
   void LogWindow(std::chrono::steady_clock::time_point now);
 
   bool OpenStream();
@@ -74,6 +75,10 @@ class S4AAudioDriver final : public rex::audio::AudioDriver {
   alignas(64) std::atomic<size_t> read_{0};
   // Permits released to the semaphore that SubmitFrame has not yet used.
   std::atomic<int32_t> permits_outstanding_{0};
+  // S4ep1-nx (Android, 2026-12-04): the device's last pull (steady_clock ns, 0 = none yet), and the time the producer
+  // spent waiting for room in the queue since the last 10 s line (us). Read by SubmitFrame and LogWindow.
+  std::atomic<int64_t> last_pull_ns_{0};
+  std::atomic<uint64_t> room_wait_us_{0};
 
   // Consumer-only state.
   size_t consumed_frames_ = 0;  // sample frames the device took that do not make a whole block yet

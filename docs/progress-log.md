@@ -2,6 +2,40 @@
 
 Newest first.
 
+## 2026-12-04 (fles: build of 2026-12-03 20:11, video, log): audio queue back-pressure and the Present hold: changes made, NOT built or run
+
+Evidence (fles.zip: sonic4.log, one first-start session, and "rendimiento y audio del port.mp4", 17 s, 1248x576):
+- Audio queue: "queue 41-51 blocks" in every 10 s window against audio_target_depth 20 (about 107 ms). The device gaps are
+  fine (longest 63 to 125 ms, no XRuns, 0 silence in 9 of 10 windows), so the cost is latency: 41 to 51 blocks plus the
+  85 ms device buffer is roughly 300 ms between the game's sound and the picture. The producer makes 187.5 frames a
+  second, which is the device rate, so the queue never drains to its target.
+- Present hold: in the later windows the frame thread was woken 33 to 66 times per 10 s while 315 to 405 Presents were
+  held back, and guest swaps fell from 60 a second (first window, woke 198) to 32 to 48. The old rule held a Present
+  whenever one step had happened since the previous one; after one hold that was nearly always true, so the hold locked.
+- Video: the overlay reads 38 to 55 fps; two freezes of 164 ms (7.9 s) and 124 ms (16.1 s). The audio has no clipping
+  (peak -2.9 dB) and no silence after the first 0.6 s.
+- Pipelines: 102 "Creating graphics pipeline state" lines in the first two minutes, on a first start (no cache yet).
+  The shader header bug of 2026-12-03 is not in this log's second start (only one session), so the prewarm is untested.
+- Driver: Mali-G925-Immortalis MC11, driver r49p1 (the erratum range of Arm 3786926); dynamic rendering is off on Android
+  (vulkan_dynamic_rendering = false), so the erratum path is not used.
+
+Changes:
+- `app/src/android/s4_aaudio_driver.cpp`, `.h`: SubmitFrame waits (sleep 0.5 ms, at most 30 ms per block) while the queue
+  holds audio_target_depth + audio_android_queue_margin blocks, and only while the device pulled in the last 50 ms (so a
+  stopped device never stalls the game's audio). Cvar audio_android_queue_margin, default 4; 0 = the old behaviour. The
+  10 s line now prints the target, the margin and "the game's worker waited N ms for room". The permit accounting is
+  unchanged: the top-up cannot be verified without the semaphore's maximum-count behaviour (Release fails above it), so
+  the queue is capped at the producer instead of by the permits.
+- `app/src/s4/s4_speed_diag.cpp`: the Present hold never holds two Presents in a row (g_hold_last_held). s4_android_pacer_hold
+  still switches it off.
+
+Expected in the next log: queue about 20 to 24 blocks in the 10 s line (not 41 to 51), "waited N ms for room" non-zero, no
+new silence and no XRun increase (the 63 to 125 ms gaps must stay inside a 107 ms queue). For the hold: "woke" should be
+close to half the Presents, and guest swaps should rise toward 60 a second. If swaps do not rise, set s4_android_pacer_hold
+= false and compare. The freezes: check whether they fall on the pipeline-creation lines of the first start.
+
+Not verified: nothing compiled (no Android NDK here); the isolated syntax check passes only for the new expressions.
+
 ## 2026-12-03 (ShiftGlue SDK review: pacer deadlines, guest frame sequence): changes made, NOT built or run
 
 Asked: review the ShiftGlue SDK (fork of ReXGlue with an Android arm64 target), apply what helps this port, deliver a zip.

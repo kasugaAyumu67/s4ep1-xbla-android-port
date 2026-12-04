@@ -342,7 +342,7 @@ REX_EXTERN(__imp__sub_8249E2F8);
 namespace {
 constexpr uint32_t kFrameObjSlot = 0x82586118;
 uint32_t g_hold_entries_at_last = 0;
-bool g_hold_last_woke = false;
+bool g_hold_last_held = false;  // the previous Present was held back (S4ep1-nx, 2026-12-04)
 }  // namespace
 
 REX_HOOK_RAW(sub_8249E2F8) {
@@ -351,8 +351,12 @@ REX_HOOK_RAW(sub_8249E2F8) {
   const uint32_t entries = s4::g_pacer_entries.load(std::memory_order_acquire);
   const uint32_t since = entries - g_hold_entries_at_last;
   g_hold_entries_at_last = entries;
-  const bool hold = REXCVAR_GET(s4_android_pacer_hold) && obj != 0 && since > (g_hold_last_woke ? 1u : 0u);
-  g_hold_last_woke = obj != 0 && !hold;
+  // Never two held Presents in a row. The old rule held a Present whenever a step had happened since the last one,
+  // and after one hold that was nearly always true, so the frame thread stopped being woken (2026-12-03 log, later
+  // 10 s windows: woke 33, held back 322, guest swaps 32 to 38 a second, against woke 198 and 60 swaps at the start).
+  // With this rule at least every other Present wakes the frame thread. Off = s4_android_pacer_hold.
+  const bool hold = REXCVAR_GET(s4_android_pacer_hold) && obj != 0 && since > 0 && !g_hold_last_held;
+  g_hold_last_held = hold;
   if (hold) {
     s4::g_present_skips.fetch_add(1, std::memory_order_relaxed);
     if (REXCVAR_GET(s4_android_pacer_hold_log)) {

@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <thread>
 
 #include <sys/resource.h>
 #include <sys/types.h>
@@ -28,6 +29,14 @@ REXCVAR_DECLARE(int32_t, audio_target_depth);
 REXCVAR_DECLARE(int32_t, audio_underrun_fade_ms);
 REXCVAR_DECLARE(bool, audio_android_low_latency);
 REXCVAR_DECLARE(bool, audio_android_callback_nice);
+
+// S4ep1-nx (Android, 2026-12-04): the queue was running at 41 to 51 blocks (about 220 to 270 ms) against an
+// audio_target_depth of 20, on the 2026-12-03 log: the game's audio worker stays ahead of the device because the permit
+// count does not track what is queued. The producer now waits, for at most 30 ms per block, while the queue holds
+// audio_target_depth + this margin blocks, so the queue settles near the target. 0 = off (the old behaviour).
+REXCVAR_DEFINE_INT32(audio_android_queue_margin, 4, "Audio",
+                     "Android: blocks above audio_target_depth the game's audio may queue before its worker waits for "
+                     "the device to take one (0 = no wait, as before)");
 
 REXCVAR_DEFINE_BOOL(s4_android_aaudio, true, "Audio",
                     "Android: the game's audio goes to AAudio directly, without SDL's audio stream (see "
@@ -160,6 +169,35 @@ void S4AAudioDriver::Shutdown() {
   CloseStream();
 }
 
+void S4AAudioDriver::WaitForQueueRoom() {
+  const int32_t margin = REXCVAR_GET(audio_android_queue_margin);
+  if (margin <= 0) {
+    return;
+  }
+  const size_t cap_blocks = size_t(std::max(REXCVAR_GET(audio_target_depth), 1) + margin);
+  const auto started = std::chrono::steady_clock::now();
+  while (running_.load(std::memory_order_acquire)) {
+    // Only while the device is pulling: with no device the queue never drains, and the producer must not stall.
+    const int64_t last = last_pull_ns_.load(std::memory_order_acquire);
+    const auto now = std::chrono::steady_clock::now();
+    const int64_t now_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+    if (last == 0 || now_ns - last > 50'000'000) {
+      break;
+    }
+    const size_t queued = (write_.load(std::memory_order_relaxed) - read_.load(std::memory_order_acquire)) / kBlockFloats;
+    if (queued < cap_blocks || now - started >= std::chrono::milliseconds(30)) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::microseconds(500));
+  }
+  const auto waited =
+      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
+  if (waited > 0) {
+    room_wait_us_.fetch_add(uint64_t(waited), std::memory_order_relaxed);
+  }
+}
+
 void S4AAudioDriver::SubmitFrame(uint32_t frame_ptr) {
   // Every call uses one permit, whether or not the block is kept.
   permits_outstanding_.fetch_sub(1, std::memory_order_relaxed);
@@ -171,6 +209,8 @@ void S4AAudioDriver::SubmitFrame(uint32_t frame_ptr) {
   if (!input) {
     return;
   }
+
+  WaitForQueueRoom();
 
   // Only the producer writes write_, so a relaxed load of it is enough. The consumer's read_ is acquired so this side
   // never overwrites a block the device has not taken yet.
@@ -201,6 +241,10 @@ aaudio_data_callback_result_t S4AAudioDriver::DataCallback(AAudioStream* /*strea
   if (!self || !audio_data || num_frames <= 0) {
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
   }
+  self->last_pull_ns_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count(),
+                            std::memory_order_release);
   self->Pull(static_cast<float*>(audio_data), num_frames);
   return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
@@ -324,11 +368,14 @@ void S4AAudioDriver::LogWindow(std::chrono::steady_clock::time_point now) {
       window_.frames ? 100.0 * double(window_.silent_frames) / double(window_.frames) : 0.0;
   // S4ep1-nx (2026-12-03): the XRun count the system keeps for this stream (underruns it saw), next to the counters here.
   const int32_t xruns = stream_ ? AAudioStream_getXRunCount(stream_) : -1;
-  REXLOG_INFO("[aaudio] 10 s: {} callbacks, {} frames with audio, {} of silence ({:.1f} %); queue {}-{} blocks; "
-              "{} permits beyond one per block; longest gap between callbacks {:.2f} ms; XRuns so far {}",
+  const double room_wait_ms = double(room_wait_us_.exchange(0, std::memory_order_relaxed)) / 1000.0;
+  REXLOG_INFO("[aaudio] 10 s: {} callbacks, {} frames with audio, {} of silence ({:.1f} %); queue {}-{} blocks "
+              "(target {} + margin {}); the game's worker waited {:.1f} ms for room; {} permits beyond one per block; "
+              "longest gap between callbacks {:.2f} ms; XRuns so far {}",
               window_.callbacks, frames_with_audio, window_.silent_frames, silence_pct,
-              window_.min_queue == SIZE_MAX ? 0 : window_.min_queue, window_.max_queue, window_.released,
-              max_gap_ms, xruns);
+              window_.min_queue == SIZE_MAX ? 0 : window_.min_queue, window_.max_queue,
+              REXCVAR_GET(audio_target_depth), REXCVAR_GET(audio_android_queue_margin), room_wait_ms,
+              window_.released, max_gap_ms, xruns);
   window_ = Window{};
   window_start_ = now;
 }

@@ -10,7 +10,9 @@ Pedido: portar lo util de los repos NFSMW y Carbon 360, y el audio.
 productor a 5,33 ms por bloque, con reloj monotonico, en vez de liberarlos en `Pull()` (los pulls del dispositivo).
 La regla viene de `libs/audio/audio_pace.h` de ps3recomp (MIT, copia en `app/src/android/s4_audio_pace.h`, con
 atribucion). La cola del dispositivo solo guarda la deriva: se salta un periodo sobre HI (6 bloques), se reinicia
-bajo LO (2). `TopUpPermits` no libera mientras el pacer este activo. Rollback: `audio_android_pace = false`.
+bajo LO. `TopUpPermits` no libera mientras el pacer este activo. Rollback: `audio_android_pace = false`.
+
+**Correccion del mismo dia:** la primera version tenia HI 6 y LO 2 (valores PS3, unos 32 ms de colchon). Con los huecos del dispositivo de 40 a 64 ms del log, eso vaciaria la cola y se oiria silencio. Ahora HI 20 (salto por encima, antiguo target, unos 107 ms) y LO 12 (reinicio por debajo; el colchon se asienta cerca de LO, unos 64 ms). Medido en A/B: LO 2 -> cola 4 y 3 pares; LO 8 -> cola 8 y 8 pares; LO 12 -> cola 12 y 12 pares de 575 bloques; el camino antiguo -> cola 20 y 300 pares de 582. El compromiso es colchon contra pares: mas LO da mas colchon y mas pares, pero con LO = HI los pares volverian (cada pulso de 2 bloques dispararia 2 permisos seguidos).
 
 Pruebas en host (sin dispositivo):
 - `tests/audio/test_pace.cpp` (tiempo real, 3 s): dispositivo que pulla 1 bloque por periodo, y uno que pulla 2 bloques

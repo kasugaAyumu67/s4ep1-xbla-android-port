@@ -26,12 +26,12 @@
 
 /* At a deadline with this many blocks queued, skip the period: the device's
  * clock runs slower than the host's. Six blocks bound the added latency at 32 ms. */
-#define AUDIO_PACE_QUEUE_HI_BLOCKS  6U
+#define AUDIO_PACE_QUEUE_HI_BLOCKS  20U  /* S4ep1-nx: was 6U (PS3). Skip above this (the old target, about 107 ms). */
 
 /* Before a deadline with fewer blocks queued, mix now and restart the cadence:
  * the device's clock runs faster than the host's, or it just started. Two blocks
  * cover a device that pulls two at a time. */
-#define AUDIO_PACE_QUEUE_LO_BLOCKS  2U
+#define AUDIO_PACE_QUEUE_LO_BLOCKS  12U  /* S4ep1-nx: was 2U (PS3). The cushion settles near this: 12 blocks = about 64 ms, covering the 40-64 ms device gaps of the 2026-12-04 logs. Pairs rise to about 2 % of blocks in the A/B test. */
 
 /* More than this many periods late (a host stall, a debugger stop), restart the
  * cadence at now instead of mixing the backlog as a burst of guest events. */

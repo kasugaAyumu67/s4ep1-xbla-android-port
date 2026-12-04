@@ -144,7 +144,7 @@ int main() {
   std::printf("one block per pull: %llu blocks made in %.1f s (expect ~%.0f), queue max %zu, pulled %llu\n",
               (unsigned long long)a.released, kSeconds, expect, a.queue_max, (unsigned long long)a.pulled_blocks);
   CHECK(std::fabs(double(a.released) - expect) <= expect * 0.03, "cadence within 3 % of 187.5 blocks/s");
-  CHECK(a.queue_max <= 8, "queue stays near HI (6 blocks) on a steady device");
+  CHECK(a.queue_max <= 22, "queue stays near HI (20 blocks) on a steady device");
   CHECK(a.nan == 0, "no NaN");
 
   RunResult b = RunDevice(1, kSeconds, true);
@@ -152,7 +152,7 @@ int main() {
               (unsigned long long)b.released, (unsigned long long)b.pairs, b.queue_max);
   CHECK(b.pairs * 20 <= b.released + 20, "pacer on: pairs under 5 % of the blocks");
   CHECK(std::fabs(double(b.released) - expect) <= expect * 0.05, "pairs do not change the cadence (within 5 %)");
-  CHECK(b.queue_max <= 10, "queue bounded when the device pulls pairs");
+  CHECK(b.queue_max <= 22, "queue bounded when the device pulls pairs");
   CHECK(b.nan == 0, "no NaN with pairs");
 
   std::printf(g_failures ? "FAILED: %d\n" : "ALL PACE CHECKS PASSED (0 failures)\n", g_failures);

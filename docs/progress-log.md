@@ -2,6 +2,43 @@
 
 Newest first.
 
+## 2026-12-04 (noche): reloj de audio (pacer) por defecto, scanner de shaders, A/B en host
+
+Pedido: portar lo util de los repos NFSMW y Carbon 360, y el audio.
+
+**Audio. Cambio: `audio_android_pace` (AAudio), activo por defecto.** Un hilo del driver libera los permisos del
+productor a 5,33 ms por bloque, con reloj monotonico, en vez de liberarlos en `Pull()` (los pulls del dispositivo).
+La regla viene de `libs/audio/audio_pace.h` de ps3recomp (MIT, copia en `app/src/android/s4_audio_pace.h`, con
+atribucion). La cola del dispositivo solo guarda la deriva: se salta un periodo sobre HI (6 bloques), se reinicia
+bajo LO (2). `TopUpPermits` no libera mientras el pacer este activo. Rollback: `audio_android_pace = false`.
+
+Pruebas en host (sin dispositivo):
+- `tests/audio/test_pace.cpp` (tiempo real, 3 s): dispositivo que pulla 1 bloque por periodo, y uno que pulla 2 bloques
+  cada dos periodos. Pacer apagado con pares: 300 de 582 bloques llegan en pares (52 %), cola max 20. Pacer encendido:
+  3 pares de 566, cola max 4. Cadencia 566 bloques en 3 s (esperado ~562).
+- `tests/audio/test.cpp` (determinista, top-up por pulls): sigue pasando; fijado a `audio_android_pace = false`.
+- ASan limpio en `test_pace`.
+Limitacion: el dispositivo es un modelo sintetico. Falta la prueba en el telefono: ver `[aaudio pace] 10 s` en el log
+(blocks released, skipped, restarts, queue max).
+
+**Shaders. Correccion de la propuesta anterior:** la mejora de constantes por UBO de NFSMW (`RawBufferLoad`) es de su
+renderizador nativo en HLSL. La ruta Xenos de S4 (SDK, SPIR-V de Xenia) ya usa UBOs para constantes
+(`kConstantBufferSystem`, `kConstantBufferFloat*`, `command_processor.cpp`). No aplica, no se porta.
+
+**Pantalla de compilacion en primera ejecucion (NFSMW).** Bloqueada por un dato que no tengo: si `SHADER.AMB` trae
+microcodigo o HLSL. `tools/scan_s4_shaders.py` lo responde sobre tu copia del juego (solo lectura):
+`python3 tools/scan_s4_shaders.py "<carpeta del juego>"`. Si da microcodigo y nada de HLSL, se puede hacer la pantalla
+que enumere todos los shaders; si da HLSL, solo se cachean los vistos en juego. Probado con un archivo sintetico.
+
+**Carbon 360.** Sus dos arreglos de CPU ya estan en el port (`vulkan_dynamic_rendering = false`, lectura de
+`/proc/self/maps` sin repetir). El renderizador nativo es demasiado grande para este paso.
+
+Archivos: `app/src/android/s4_aaudio_driver.{h,cpp}`, `app/src/android/s4_audio_pace.h` (nuevo),
+`tests/audio/{test.cpp,test_pace.cpp,stubs/rex/thread.h}`, `tools/scan_s4_shaders.py` (nuevo).
+
+---
+
+
 ## 2026-12-04 (audio permit accounting rebased on the 2026-12-04 tree; corrections to the earlier analysis)
 
 Base: the XBLA tree that came in after the last entry (its own 2026-12-04 entry, v2 with queue margin and pacer alternate

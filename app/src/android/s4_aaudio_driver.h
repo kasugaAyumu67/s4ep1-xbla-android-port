@@ -49,6 +49,8 @@ class S4AAudioDriver final : public rex::audio::AudioDriver {
   // Device side, on AAudio's own thread only.
   void Pull(float* out, int32_t frames);
   void TopUpPermits(size_t read_after);
+  // audio_android_pace: a clock thread releases the permits (one per 5.33 ms), the device queue only guards the drift.
+  void PacerLoop();
   void WaitForQueueRoom();
   void LogWindow(std::chrono::steady_clock::time_point now);
 
@@ -107,6 +109,10 @@ class S4AAudioDriver final : public rex::audio::AudioDriver {
 
   // AAUDIO_ERROR_DISCONNECTED (headphones, Bluetooth): AAudio does not allow closing or reopening the stream from its
   // own error callback, so the reopen runs on this thread. The ring survives the reopen.
+  // Clock pacer (audio_android_pace, on by default). false = the top-up on the device's pulls.
+  std::atomic<bool> pace_on_{false};
+  std::thread pacer_thread_;
+  std::atomic<uint64_t> pace_mixes_{0}, pace_skips_{0}, pace_restarts_{0};
   std::thread reopen_thread_;
   std::atomic<bool> reopening_{false};
   // Control path only (open, close, reopen). The data callback never takes it.

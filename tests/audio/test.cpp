@@ -23,6 +23,8 @@ int32_t audio_underrun_fade_ms_value = 3;
 bool audio_android_low_latency_value = false;
 bool audio_android_callback_nice_value = false;
 int32_t audio_android_prefill_value = 3;
+// The clock pacer (test_pace.cpp covers it in real time). This harness checks the pull-driven top-up, so it is off here.
+extern bool audio_android_pace_value;
 
 struct FakeStream { int dummy; };
 static FakeStream g_stream;
@@ -76,6 +78,7 @@ static void WriteGuestFrame(int k) {
 int main() {
   static uint8_t arena[1 << 20];
   rex::memory::g_arena = arena;
+  audio_android_pace_value = false;
   rex::thread::Semaphore sem;
   sem.count = 3; sem.max = 32;  // prefill 3, maximum 16 (Android audio_maxqframes default)
 

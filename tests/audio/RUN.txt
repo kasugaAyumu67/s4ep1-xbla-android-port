@@ -15,3 +15,9 @@ Lo que cambio en 2026-12-04: las stubs ya cubren rex/memory.h, rex/audio/audio_d
 conversion.h. El driver base tiene initial_permits(): el test lo fija con SetPendingInitialPermits(3) como lo hace
 RegisterClient. Con audio_target_depth = 0 el test no pasa el chequeo de cola (ver docs/progress-log.md, modo apagado):
 es esperado, no un fallo nuevo.
+
+2026-12-04: test_pace.cpp (tiempo real, el pacer por defecto). Compila con:
+  g++ -std=c++17 -O2 -Wno-format -I tests/audio/stubs -I app/src -o /tmp/pace tests/audio/test_pace.cpp \
+      app/src/android/s4_aaudio_driver.cpp -pthread
+  /tmp/pace      Esperado: "ALL PACE CHECKS PASSED (0 failures)" y el A/B de pares (apagado vs encendido).
+test.cpp ahora fija audio_android_pace = false (prueba el top-up por pulls).

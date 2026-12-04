@@ -1,6 +1,8 @@
 // S4ep1-nx (Android, 2026-12-03): see s4_aaudio_driver.h for why this exists and how it is paced.
 #include "android/s4_aaudio_driver.h"
 
+#include "android/s4_audio_pace.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -38,6 +40,16 @@ REXCVAR_DEFINE_INT32(audio_android_queue_margin, 0, "Audio",
                      "Android: blocks above audio_target_depth the game's audio may queue before its worker waits for "
                      "the device to take one (0 = no wait, as before). Default 0: on the 2026-12-04 log the worker waited "
                      "9000 ms per 10 s inside the guest audio callback and the game fell to 5-11 fps.");
+
+// S4ep1-nx (Android, 2026-12-04): the clock pacer from the PS3 mixer (s4_audio_pace.h). The permits are released on a
+// monotonic 5.33 ms cadence instead of on the device's pulls: a device that pulls two blocks at once turned the game's
+// steady events into pairs (the PS3 build found the same, and a host test covers the rule). The device queue only guards
+// the drift between the two clocks: skip a period above audio_target_depth-scale HI (6 blocks), restart the cadence below
+// LO (2). On by default; when on, TopUpPermits does not release. Rollback: audio_android_pace = false in sonic4.toml.
+REXCVAR_DEFINE_BOOL(audio_android_pace, true, "Audio",
+                    "Android: the game's audio blocks are paced by a clock (ps3recomp rule, one per 5.33 ms) instead of by "
+                    "the device's pulls. true (default since 2026-12-04, on the A/B test in tests/audio/test_pace.cpp: 300 pairs in 582 "
+                    "blocks against 3 in 566). false = the top-up on the pulls, as before.");
 
 REXCVAR_DEFINE_BOOL(s4_android_aaudio, true, "Audio",
                     "Android: the game's audio goes to AAudio directly, without SDL's audio stream (see "
@@ -144,7 +156,13 @@ bool S4AAudioDriver::Initialize() {
     }
   }
   window_start_ = std::chrono::steady_clock::now();
+  pace_on_ = REXCVAR_GET(audio_android_pace);
   running_.store(true, std::memory_order_release);
+  if (pace_on_) {
+    pacer_thread_ = std::thread([this]() { PacerLoop(); });
+    REXLOG_INFO("[aaudio] clock pacer on (audio_android_pace): one permit per 5.33 ms, queue HI {} LO {} blocks",
+                AUDIO_PACE_QUEUE_HI_BLOCKS, AUDIO_PACE_QUEUE_LO_BLOCKS);
+  }
   return true;
 }
 
@@ -162,6 +180,10 @@ void S4AAudioDriver::Shutdown() {
   }
   if (pending.joinable()) {
     pending.join();
+  }
+
+  if (pacer_thread_.joinable()) {
+    pacer_thread_.join();  // it sees running_ == false within one sleep
   }
 
   // Wake the game's audio worker if it is waiting for a permit.
@@ -329,10 +351,74 @@ void S4AAudioDriver::Pull(float* out, int32_t frames) {
   window_.frames += uint64_t(frames);
   consumed_frames_ += size_t(frames);
 
-  TopUpPermits(r + n);
+  if (!pace_on_) {
+    TopUpPermits(r + n);
+  }
 
   if (now - window_start_ >= std::chrono::seconds(10)) {
     LogWindow(now);
+  }
+}
+
+void S4AAudioDriver::PacerLoop() {
+  using Clock = std::chrono::steady_clock;
+  const auto to_ns = [](Clock::time_point t) {
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count());
+  };
+  audio_pace_state state;
+  audio_pace_init(&state, to_ns(Clock::now()));
+  uint64_t mixes = 0, skips = 0, restarts = 0;
+  size_t queue_max = 0;
+  auto window_start = Clock::now();
+
+  while (running_.load(std::memory_order_acquire)) {
+    const auto now = Clock::now();
+    const uint64_t now_ns = to_ns(now);
+    // Device alive: the last pull came within 50 ms (the same rule as WaitForQueueRoom).
+    const int64_t last = last_pull_ns_.load(std::memory_order_acquire);
+    const bool has_device = last != 0 && now_ns - uint64_t(last) <= 50'000'000ull;
+    // Blocks the device has ahead, plus permits released that the game has not made into blocks yet: a permit
+    // released counts as queued at once, so the cadence does not release a burst while the game is still working.
+    const size_t w = write_.load(std::memory_order_acquire);
+    const size_t r = read_.load(std::memory_order_acquire);
+    const uint32_t ring_blocks = uint32_t((w - std::min(w, r)) / kBlockFloats);
+    const uint32_t outstanding = uint32_t(std::max(permits_outstanding_.load(std::memory_order_relaxed), 0));
+    const uint32_t queued = ring_blocks + outstanding;
+    queue_max = std::max(queue_max, size_t(queued));
+
+    const audio_pace_decision decision = audio_pace_decide(&state, now_ns, queued, has_device);
+    if (decision.reanchored) {
+      ++restarts;
+    }
+    switch (decision.action) {
+      case AUDIO_PACE_ACTION_MIX:
+        if (semaphore_->Release(1, nullptr)) {
+          permits_outstanding_.fetch_add(1, std::memory_order_relaxed);
+          ++mixes;
+        } else {
+          // The semaphore is full (the queue is at its maximum): do not spin on it.
+          std::this_thread::sleep_for(std::chrono::microseconds(500));
+        }
+        break;
+      case AUDIO_PACE_ACTION_SKIP:
+        ++skips;
+        break;
+      case AUDIO_PACE_ACTION_SLEEP:
+        std::this_thread::sleep_until(Clock::time_point(std::chrono::nanoseconds(decision.deadline_ns)));
+        break;
+    }
+
+    if (now - window_start >= std::chrono::seconds(10)) {
+      REXLOG_INFO("[aaudio pace] 10 s: {} blocks released by the clock, {} skipped (queue at HI), {} restarts, "
+                  "queue max {} blocks (ring + permits), device {}",
+                  mixes, skips, restarts, queue_max, has_device ? "pulling" : "silent");
+      pace_mixes_.fetch_add(mixes, std::memory_order_relaxed);
+      pace_skips_.fetch_add(skips, std::memory_order_relaxed);
+      pace_restarts_.fetch_add(restarts, std::memory_order_relaxed);
+      mixes = skips = restarts = 0;
+      queue_max = 0;
+      window_start = now;
+    }
   }
 }
 

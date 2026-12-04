@@ -34,9 +34,10 @@ REXCVAR_DECLARE(bool, audio_android_callback_nice);
 // audio_target_depth of 20, on the 2026-12-03 log: the game's audio worker stays ahead of the device because the permit
 // count does not track what is queued. The producer now waits, for at most 30 ms per block, while the queue holds
 // audio_target_depth + this margin blocks, so the queue settles near the target. 0 = off (the old behaviour).
-REXCVAR_DEFINE_INT32(audio_android_queue_margin, 4, "Audio",
+REXCVAR_DEFINE_INT32(audio_android_queue_margin, 0, "Audio",
                      "Android: blocks above audio_target_depth the game's audio may queue before its worker waits for "
-                     "the device to take one (0 = no wait, as before)");
+                     "the device to take one (0 = no wait, as before). Default 0: on the 2026-12-04 log the worker waited "
+                     "9000 ms per 10 s inside the guest audio callback and the game fell to 5-11 fps.");
 
 REXCVAR_DEFINE_BOOL(s4_android_aaudio, true, "Audio",
                     "Android: the game's audio goes to AAudio directly, without SDL's audio stream (see "

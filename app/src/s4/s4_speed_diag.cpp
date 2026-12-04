@@ -336,13 +336,17 @@ REX_HOOK_RAW(sub_82488958) {
 // On a late frame the pacer has already made a deadline step, so the wake would step the frame thread twice close
 // together. Here such a Present runs with the object word cleared, so its tail does not wake the thread; the word is
 // put back afterwards unless the game changed it. Renut's draw.cpp does the same check before the wake.
+REXCVAR_DEFINE_BOOL(s4_android_pacer_hold_alternate, false, "S4ep1-nx",
+                    "Android: the alternate Present hold rule (never two held in a row). Off = the original rule. Tested 2026-12-04: "
+                    "steps fell from about 700 to about 300 per 10 s, so it stays off.");
 REXCVAR_DEFINE_BOOL(s4_android_pacer_hold_log, false, "S4ep1-nx",
                     "Android diagnostic: log each held Present (the 10 s line counts them anyway).");
 REX_EXTERN(__imp__sub_8249E2F8);
 namespace {
 constexpr uint32_t kFrameObjSlot = 0x82586118;
 uint32_t g_hold_entries_at_last = 0;
-bool g_hold_last_held = false;  // the previous Present was held back (S4ep1-nx, 2026-12-04)
+bool g_hold_last_held = false;  // the previous Present was held back (s4_android_pacer_hold_alternate)
+bool g_hold_last_woke = false;  // the previous Present woke the frame thread (original rule)
 }  // namespace
 
 REX_HOOK_RAW(sub_8249E2F8) {
@@ -351,12 +355,15 @@ REX_HOOK_RAW(sub_8249E2F8) {
   const uint32_t entries = s4::g_pacer_entries.load(std::memory_order_acquire);
   const uint32_t since = entries - g_hold_entries_at_last;
   g_hold_entries_at_last = entries;
-  // Never two held Presents in a row. The old rule held a Present whenever a step had happened since the last one,
-  // and after one hold that was nearly always true, so the frame thread stopped being woken (2026-12-03 log, later
-  // 10 s windows: woke 33, held back 322, guest swaps 32 to 38 a second, against woke 198 and 60 swaps at the start).
-  // With this rule at least every other Present wakes the frame thread. Off = s4_android_pacer_hold.
-  const bool hold = REXCVAR_GET(s4_android_pacer_hold) && obj != 0 && since > 0 && !g_hold_last_held;
+  // Original rule (default): hold when a step happened since the last Present, and two steps if that one woke.
+  // Alternate rule (s4_android_pacer_hold_alternate, 2026-12-04): never two held in a row. Its first try, on the
+  // 2026-12-04 log, cut the pacer steps from about 700 to about 300 per 10 s and the game fell to 5-11 fps.
+  const bool enabled = REXCVAR_GET(s4_android_pacer_hold) && obj != 0;
+  const bool hold = REXCVAR_GET(s4_android_pacer_hold_alternate)
+                        ? enabled && since > 0 && !g_hold_last_held
+                        : enabled && since > (g_hold_last_woke ? 1u : 0u);
   g_hold_last_held = hold;
+  g_hold_last_woke = obj != 0 && !hold;
   if (hold) {
     s4::g_present_skips.fetch_add(1, std::memory_order_relaxed);
     if (REXCVAR_GET(s4_android_pacer_hold_log)) {

@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 2026-12-04 (second log, user report: game at 5 to 11 fps): both changes OFF by default
+
+Log sonic4.log (238 lines, after the 00:59 changes): pacer steps 285 to 305 per 10 s (before: 670 to 775), guest swaps 7 to 11
+a second, frame interval mean 32 to 36 ms. The audio worker reported "waited 9000 ms for room" per 10 s, that is inside the
+guest's audio callback, so the audio side back-pressure stalled the guest frame: the cause of the drop is the audio change.
+Queue was still 0 to 52 blocks, so the cap did not hold either. The hold change (woke 41 to 53, held 40 to 54) also halved the
+steps; not separated from the audio change in this log.
+
+Now: audio_android_queue_margin default 0 (off); s4_android_pacer_hold_alternate default false (the original hold rule
+again); the new rule stays available behind its cvar. Next test: one log with the defaults (should return to about 600 to 700
+steps and 55 to 60 swaps), then the audio cap alone with margin 4 and the hold alone with alternate on, one at a time.
+
 ## 2026-12-04 (fles: build of 2026-12-03 20:11, video, log): audio queue back-pressure and the Present hold: changes made, NOT built or run
 
 Evidence (fles.zip: sonic4.log, one first-start session, and "rendimiento y audio del port.mp4", 17 s, 1248x576):

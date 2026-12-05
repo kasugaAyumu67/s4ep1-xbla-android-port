@@ -4,7 +4,9 @@
 // caller, from ctx.lr) once, and a count every 600 calls, so the next step can see which subsystem sets the
 // 1280x720 viewport and how often. If the caller shows as 0, the codegen dropped the LR store; the log says so.
 #include <rex/cvar.h>
+#include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/ppc/func.h>
 
 #include <cstdint>
 #include <mutex>

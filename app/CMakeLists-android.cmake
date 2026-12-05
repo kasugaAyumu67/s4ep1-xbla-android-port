@@ -24,6 +24,8 @@ add_library(renut SHARED
     src/s4/s4_aspect_probe.cpp
     # S4ep1-nx (2026-12-05): log-only probe of the callers of sub_821DAE18 (the 1280x720 viewport setup).
     src/s4/s4_viewport_probe.cpp
+    # S4ep1-nx (2026-12-05): log-only dump of the view setup structure written by sub_82488C98 (ultrawide analysis).
+    src/s4/s4_setup_probe.cpp
     # S4ep1-nx (2026-12-03): the game's audio on AAudio directly (SDL driver as fallback).
     src/android/s4_aaudio_driver.cpp
 )

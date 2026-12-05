@@ -10,6 +10,22 @@ de punto flotante legibles, en vez de desensamblar.
 
 ---
 
+## 2026-12-05: sonda de la estructura de sub_82488C98 (solo log)
+
+El codigo generado (artefacto codegen-generated) muestra que sub_82488C98 lee 16/9, 1/1280 y 1/720 de la tabla de
+la imagen (base r30 = 0x820940C0, desplazamientos 2600/2604/2608), guarda 16/9 en +40 de la estructura que recibe en
+r3 y escala x e y. Solo la llama sub_821644F8, que luego llama a sub_821DAE18. Esta sonda vuelca esa estructura
+(floats, offsets 0 a 64) las 4 primeras veces y cada 600 llamadas; llama al original sin cambios.
+
+- app/src/s4/s4_setup_probe.cpp (nuevo): hook de sub_82488C98, log "[setup probe]". Cvar s4_setup_probe, activo.
+- app/CMakeLists.txt y app/CMakeLists-android.cmake: nuevo .cpp en la lista.
+
+Lo que buscar en el log: un valor 1.77777 en +40 confirma que la estructura lleva el aspect; los valores de +44 y
++48 dan la escala del viewport. Si el 16/9 esta, el siguiente paso es cambiarlo por 21/9 y ver si la imagen se
+ensancha sin estirarse.
+
+---
+
 ## 2026-12-05: el codegen borraba ctx.lr (para la sonda de llamadores)
 
 Primer log de s4_viewport_probe: ctx.lr vale 0 en todas las llamadas (una sola direccion "0x00000000", unas 600 llamadas

@@ -94,6 +94,8 @@ set(RENUT_SOURCES
     src/s4/s4_aspect_probe.cpp
     # S4ep1-nx (2026-12-05): log-only probe of the callers of sub_821DAE18 (the 1280x720 viewport setup).
     src/s4/s4_viewport_probe.cpp
+    # S4ep1-nx (2026-12-05): log-only dump of the view setup structure written by sub_82488C98 (ultrawide analysis).
+    src/s4/s4_setup_probe.cpp
     src/s4/s4_menu.cpp
     # S4ep1-nx: TFU's job-worker idle wait (src/tfu/tfu_job_idle.cpp, a patch at a TFU address) left out.
     src/rr6_keys.cpp

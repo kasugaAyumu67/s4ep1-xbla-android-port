@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -57,7 +57,13 @@ jobs:
           S4_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: s4ep1-nx-apk
-          path: android/app/build/outputs/apk/release/*.apk
+      # Publica el APK como Release de GitHub. En el telefono basta abrir el enlace y tocar "Instalar".
+      - name: Publicar Release con el APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" "s4ep1-nx-v${{ github.run_number }}.apk"
+          gh release create "v${{ github.run_number }}" "s4ep1-nx-v${{ github.run_number }}.apk" \
+            --title "Sonic 4 NX build ${{ github.run_number }}" \
+            --notes "Instalar encima de la version anterior: abrir este APK en el telefono y tocar Instalar."

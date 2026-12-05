@@ -56,6 +56,12 @@ extern "C" void RexNativeVideoShutdown() __attribute__((weak));
 #endif
 
 // Legacy backend compatibility aliases for shared readback controls.
+// S4ep1-nx DIAGNOSTIC (ultrawide): logs 4x4 float matrices written to the vertex constants.
+// Off by default. Turn on with s4_dump_vs_matrices = true in sonic4.toml. Logs at most 80 matrices.
+REXCVAR_DEFINE_BOOL(s4_dump_vs_matrices, false, "S4ep1-nx",
+                    "Diagnostic: log the 4x4 matrices written to the vertex shader constants (ultrawide work).");
+static uint32_t s4_dump_count = 0;
+
 REXCVAR_DEFINE_BOOL(vulkan_readback_resolve, false, "GPU/Vulkan",
                     "Read render-to-texture results on the CPU")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
@@ -2224,6 +2230,18 @@ void VulkanCommandProcessor::WriteRegistersFromMem(uint32_t start_index, uint32_
   if (start_index >= XE_GPU_REG_SHADER_CONSTANT_000_X &&
       end_index <= XE_GPU_REG_SHADER_CONSTANT_511_W) {
     memory::copy_and_swap(register_file_->values + start_index, base, num_registers);
+    if (REXCVAR_GET(s4_dump_vs_matrices) && num_registers >= 16 && s4_dump_count < 80) {
+      // Each float constant is one 32-bit register; a 4x4 matrix is 16 of them, in row order.
+      uint32_t first_const = (start_index - XE_GPU_REG_SHADER_CONSTANT_000_X) >> 2;
+      const float* f = reinterpret_cast<const float*>(register_file_->values + start_index);
+      s4_dump_count++;
+      REXLOG_INFO("[s4 vsmat] #{} first_const=c{} count={} frame_open={}", s4_dump_count, first_const,
+                  num_registers / 4, frame_open_ ? 1 : 0);
+      for (uint32_t row = 0; row < 16; row += 4) {
+        REXLOG_INFO("[s4 vsmat]   c{}: {:.6f} {:.6f} {:.6f} {:.6f}", first_const + row / 4, f[row], f[row + 1],
+                    f[row + 2], f[row + 3]);
+      }
+    }
     if (frame_open_) {
       uint32_t first_float_constant = (start_index - XE_GPU_REG_SHADER_CONSTANT_000_X) >> 2;
       uint32_t last_float_constant = (end_index - XE_GPU_REG_SHADER_CONSTANT_000_X) >> 2;

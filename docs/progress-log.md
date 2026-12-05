@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-12-05: codegen.yml sube el codigo generado como artefacto
+
+Para el analisis del ultrawide: codegen.yml solo subia el log. Ahora sube app/generated y out/renut_image.bin como
+artefacto "codegen-generated" (retencion 14 dias). Con el codigo generado se leen funciones con nombre y operaciones
+de punto flotante legibles, en vez de desensamblar.
+
+---
+
 ## 2026-12-05: el codegen borraba ctx.lr (para la sonda de llamadores)
 
 Primer log de s4_viewport_probe: ctx.lr vale 0 en todas las llamadas (una sola direccion "0x00000000", unas 600 llamadas

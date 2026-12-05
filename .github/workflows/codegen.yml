@@ -60,3 +60,16 @@ jobs:
           name: codegen-log
           path: out/codegen.log
           if-no-files-found: ignore
+
+      # S4ep1-nx (2026-12-05): the generated C++ (function names, float ops readable) and the game image dump, so the
+      # ultrawide analysis can read real code instead of disassembly. Downloadable from the run's Artifacts section.
+      - name: Subir código generado e imagen del juego
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codegen-generated
+          path: |
+            app/generated
+            out/renut_image.bin
+          if-no-files-found: warn
+          retention-days: 14

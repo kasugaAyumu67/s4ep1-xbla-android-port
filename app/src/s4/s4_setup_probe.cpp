@@ -67,9 +67,11 @@ REX_HOOK_RAW(sub_82488C98) {
     uint32_t wbits;
     std::memcpy(&wbits, &width, sizeof(wbits));
     SetBitsAt(base, kViewSetup + 0, wbits);
+    // The projection's aspect is computed from +8 / +12 (sub_82489E70: aspect = +8 / +12), so the width goes there too.
+    SetBitsAt(base, kViewSetup + 8, wbits);
     if (!g_width_logged) {
       g_width_logged = true;
-      REXLOG_INFO("[setup probe] scene width override active: +0 set to {:.6g} after sub_82488C98", width);
+      REXLOG_INFO("[setup probe] scene width override active: +0 and +8 set to {:.6g} after sub_82488C98", width);
     }
   }
   if (override_ratio != 0.0) {

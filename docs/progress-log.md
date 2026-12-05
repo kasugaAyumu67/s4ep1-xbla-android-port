@@ -10,6 +10,17 @@ de punto flotante legibles, en vez de desensamblar.
 
 ---
 
+## 2026-12-05: el aspect de la proyeccion sale de +8 / +12
+
+sub_82489E70 (renut_recomp.57.cpp) calcula el aspect de la vista como +8 / +12 (1920/1080 = 1.7778) y lo escribe en
+una estructura del pase de render. Los overrides anteriores cambiaban +0 y +40, pero no +8: la proyeccion seguia en
+16:9 dentro de una escena de 2339 px, y la imagen queda desplazada.
+
+Cambio: s4_scene_width_override escribe +0 y +8 (los dos anchos). Con 2339 y 1080 el aspect queda en 2.1657, igual
+al de la pantalla 2772x1280. Probar con el build nuevo: el log dice "+0 and +8 set to 2339".
+
+---
+
 ## 2026-12-05: ultrawide por defecto y diagnostico apagado
 
 Confirmado en el telefono (log ic4.log): con video_mode 2772x1280, s4_scene_width_override = 2339 y

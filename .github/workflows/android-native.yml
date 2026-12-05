@@ -19,6 +19,13 @@ jobs:
           GAME_CPK_URL: ${{ secrets.GAME_CPK_URL }}
         run: bash scripts/fetch_game_data.sh game_data
 
+      # Clave de firma fija (secreto del repo), igual que android.yml: asi cada APK se instala encima del anterior.
+      - name: Preparar clave de firma
+        env:
+          KEYSTORE_B64: ${{ secrets.S4_KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/s4ep1-release.jks"
+
       - name: Shaders precompilados desde secreto (opcional)
         env:
           SHIPPED_SHADERS_URL: ${{ secrets.SHIPPED_SHADERS_URL }}
@@ -78,9 +85,16 @@ jobs:
         working-directory: android
         run: gradle wrapper --gradle-version 8.11.1
 
-      - name: Compilar APK de depuración
+      # Release firmado con la clave fija; versionCode = github.run_number (sube en cada ejecucion).
+      - name: Compilar APK firmado
         working-directory: android
-        run: ./gradlew :app:assembleDebug --no-daemon
+        env:
+          S4_KEYSTORE_PATH: ${{ runner.temp }}/s4ep1-release.jks
+          S4_KEYSTORE_PASS: ${{ secrets.S4_KEYSTORE_PASS }}
+          S4_KEY_ALIAS: ${{ secrets.S4_KEY_ALIAS }}
+          S4_KEY_PASS: ${{ secrets.S4_KEY_PASS }}
+          S4_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Subir logs de compilación Android
         if: always()
@@ -96,4 +110,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: s4ep1-nx-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/release/*.apk

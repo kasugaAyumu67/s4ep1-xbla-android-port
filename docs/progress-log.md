@@ -2,6 +2,42 @@
 
 Newest first.
 
+## 2026-12-05: android-native.yml firma igual que android.yml
+
+El APK de android-native.yml era debug: cada runner genera su propia clave de debug y el versionCode era 1, asi que
+Android rechazaba instalarlo encima del anterior. Ahora compila assembleRelease con el keystore fijo (secreto
+S4_KEYSTORE_B64) y versionCode = run_number, igual que android.yml. Hace falta que existan los secretos
+S4_KEYSTORE_B64, S4_KEYSTORE_PASS, S4_KEY_ALIAS y S4_KEY_PASS. La app instalada en el telefono con firma de debug
+hay que desinstalarla una vez (se pierden los datos guardados).
+
+---
+
+## 2026-12-05: sonda de constantes de aspecto (solo log)
+
+Pedido: ultrawide sin estirar, sin barras negras y sin difuminar. Analisis de esta sesion:
+
+- El presentador (sdk/src/ui/presenter.cpp) hace letterbox a 16:9 cuando la ventana es mas ancha (present_letterbox),
+  y al escalar usa filtro bilineal (linea 1322). Con 1280x720 sobre una superficie 2772x1280 la escala no es entera:
+  de ahi las barras negras y el desenfoque. Ninguna opcion del presentador lo quita sin recortar o estirar.
+- La unica via sin barras ni desenfoque es que el juego dibuje a la resolucion del panel: proyeccion 3D mas ancha
+  (Hor+) y modo de video del invitado a juego. Rayman lo hace parcheando sus constantes 16/9 en memoria
+  (docs/NATIVE_RENDERER.md, widescreen), pero usa su propio renderer; no es copiable tal cual.
+- Constantes conocidas en la imagen (0x82000000, 0x5D0000 bytes): 16/9 (0x3FE38E39), 9/16 (0x3F100000),
+  1/1280 (0x3A4CCCCD), 1/720 (0x3AB60B61), 1280 (0x44A00000), 720 (0x44340000). No se sabe aun que codigo las lee.
+
+Cambio (sin compilar, sin probar en el telefono; sin NDK en el entorno de trabajo):
+
+- app/src/s4/s4_aspect_probe.cpp (nuevo): una vez, en el primer paso del hilo de frames, busca esos patrones en la
+  imagen y registra sus direcciones ("[aspect probe]"). Cvar s4_aspect_probe, activo por defecto. No cambia valores.
+- app/src/s4/s4_speed_diag.cpp: una llamada al inicio del hook de sub_82488958.
+- app/CMakeLists.txt y app/CMakeLists-android.cmake: nuevo .cpp en la lista.
+
+Prueba: build por GitHub Actions; en el log buscar "[aspect probe]". Lo que se necesita del resultado: las direcciones
+de 16/9 y de 1280/720 y cuantos aciertos hay. Con eso se busca en default.xex que codigo las carga (proyeccion y
+layout 2D). Solo despues se decide el parche; no antes.
+
+---
+
 ## 2026-12-04 (noche 2): audio confirmado, X e Y al tamano de BACK/MENU, ultrawide pendiente
 
 - Audio: el usuario confirma que el pacer funciona "super bien" en el telefono.

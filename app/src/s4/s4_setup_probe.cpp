@@ -21,6 +21,11 @@ REXCVAR_DEFINE_DOUBLE(s4_aspect_override, 0.0, "S4ep1-nx",
                       "Experiment: after each sub_82488C98, write this ratio into the view setup +40 (16:9 is "
                       "1.7778, 21:9 is 2.3333). 0 = off (default).");
 
+REXCVAR_DEFINE_DOUBLE(s4_scene_width_override, 0.0, "S4ep1-nx",
+                      "Experiment: after each sub_82488C98, write this width into the view setup +0 (the 3D scene "
+                      "width; the game draws 1920x1080). Use with s4_aspect_override to draw a wider scene: for the "
+                      "2772x1280 screen, width 2339 at height 1080 and aspect 2.165625. 0 = off (default).");
+
 REX_EXTERN(__imp__sub_82488C98);
 
 namespace {
@@ -32,6 +37,7 @@ constexpr uint32_t kDumpBytes = 64;
 
 uint32_t g_calls = 0;
 bool g_override_logged = false;
+bool g_width_logged = false;
 
 uint32_t BitsAt(uint8_t* base, uint32_t addr) {
   return uint32_t(*rex::memory::GuestPtr<rex::be_u32*>(base, addr));
@@ -55,6 +61,17 @@ REX_HOOK_RAW(sub_82488C98) {
 
   ++g_calls;
   const double override_ratio = REXCVAR_GET(s4_aspect_override);
+  const double override_width = REXCVAR_GET(s4_scene_width_override);
+  if (override_width != 0.0) {
+    const float width = float(override_width);
+    uint32_t wbits;
+    std::memcpy(&wbits, &width, sizeof(wbits));
+    SetBitsAt(base, kViewSetup + 0, wbits);
+    if (!g_width_logged) {
+      g_width_logged = true;
+      REXLOG_INFO("[setup probe] scene width override active: +0 set to {:.6g} after sub_82488C98", width);
+    }
+  }
   if (override_ratio != 0.0) {
     const float ratio = float(override_ratio);
     uint32_t bits;

@@ -10,6 +10,23 @@ de punto flotante legibles, en vez de desensamblar.
 
 ---
 
+## 2026-12-05: prueba del ancho de escena (+0) junto con el aspect (+40)
+
+Resultado del experimento de solo +40 (s4_aspect_override = 2.333333): el override se aplico (+40 = 2.33333 tras la
+llamada) y el juego corrio a ~60 fps sin cambio visible. El aspect de +40 no basta.
+
+El volcado tambien mostro +0 = 1920 y +4 = 1080: la escena 3D. Vienen de constantes de la imagen: +0 de 0x8209425C
+(1920.0) y +4 de 0x82094AE0 (1080.0). El renderer comun dice que Sonic 4 dibuja la imagen 3D a 1920x1080 y la
+escala a la pantalla; las barras son el presentador metiendo 16:9 en una pantalla 2772x1280.
+
+Nueva prueba: s4_scene_width_override (escribe +0). Para la pantalla 2772x1280:
+  s4_scene_width_override = 2339
+  s4_aspect_override = 2.165625
+Con eso la imagen 3D seria 2339x1080 (aspect casi igual a la pantalla). Si se ensancha sin barras ni estirado, esa
+es la palanca; si se rompe la escena o el HUD, +0 tambien lo usan otros lectores (27 funciones).
+
+---
+
 ## 2026-12-05: experimento de aspect en la estructura global 0x824F1378
 
 La sonda anterior volcaba r3 por error; la estructura que escribe sub_82488C98 es el global 0x824F1378 (r31 =

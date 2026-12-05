@@ -1,20 +1,45 @@
 plugins { id("com.android.application") }
 
+// Firma y version para poder actualizar la app sin desinstalarla.
+// Los datos de firma NO van en git: vienen de variables de entorno (o de gradle.properties local).
+val s4KeystorePath: String? = System.getenv("S4_KEYSTORE_PATH")
+val s4KeystorePass: String? = System.getenv("S4_KEYSTORE_PASS")
+val s4KeyAlias: String? = System.getenv("S4_KEY_ALIAS")
+val s4KeyPass: String? = System.getenv("S4_KEY_PASS")
+val s4VersionCode: Int = System.getenv("S4_VERSION_CODE")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.s4ep1.nx"
     compileSdk = 35
+
+    // Nunca cambiar applicationId: es la identidad de la app para Android.
+    signingConfigs {
+        create("s4release") {
+            if (s4KeystorePath != null) {
+                storeFile = file(s4KeystorePath)
+                storePassword = s4KeystorePass
+                keyAlias = s4KeyAlias
+                keyPassword = s4KeyPass
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.s4ep1.nx"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-paso1"
+        // Cada version que se instala encima debe tener un numero MAYOR que la anterior.
+        versionCode = s4VersionCode
+        versionName = "0.0.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            // Con la firma fija, las actualizaciones conservan los datos. Sin keystore, cae a la de debug.
+            if (s4KeystorePath != null) signingConfig = signingConfigs.getByName("s4release")
+        }
     }
 
     // SDL3's Java glue (org.libsdl.app), from the copy in sdk/thirdparty.

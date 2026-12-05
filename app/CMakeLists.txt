@@ -92,6 +92,8 @@ set(RENUT_SOURCES
     src/s4/s4_speed_diag.cpp
     # S4ep1-nx (2026-12-05): log-only probe of the game image for the aspect constants (called from s4_speed_diag).
     src/s4/s4_aspect_probe.cpp
+    # S4ep1-nx (2026-12-05): log-only probe of the callers of sub_821DAE18 (the 1280x720 viewport setup).
+    src/s4/s4_viewport_probe.cpp
     src/s4/s4_menu.cpp
     # S4ep1-nx: TFU's job-worker idle wait (src/tfu/tfu_job_idle.cpp, a patch at a TFU address) left out.
     src/rr6_keys.cpp

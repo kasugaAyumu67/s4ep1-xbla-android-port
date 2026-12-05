@@ -2,6 +2,22 @@
 
 Newest first.
 
+## 2026-12-05: sonda de llamadores de sub_821DAE18 (solo log)
+
+El analisis estatico de default.xex (sonic4.log de la sonda anterior y default.pe) muestra que sub_821DAE18 lee
+1280, 720 y 1.0 de la imagen (0x8200076C..0x82000774) y los escribe en una estructura, con unos veinte llamadores.
+No se identifico aun la matriz de proyeccion. Esta sonda registra en tiempo de ejecucion quien llama a esa funcion
+(ctx.lr) y cuantas veces, y llama al original sin cambios.
+
+- app/src/s4/s4_viewport_probe.cpp (nuevo): hook de sub_821DAE18. Log "[viewport probe]": un aviso por cada
+  llamador nuevo y un resumen cada 600 llamadas. Cvar s4_viewport_probe, activo por defecto.
+- app/CMakeLists.txt y app/CMakeLists-android.cmake: nuevo .cpp en la lista.
+
+Prueba: build por GitHub Actions; buscar "[viewport probe]" en el log. Si aparece "ctx.lr is 0", el codegen no
+guarda LR y habra que buscar otra forma de identificar al llamador.
+
+---
+
 ## 2026-12-05: android-native.yml firma igual que android.yml
 
 El APK de android-native.yml era debug: cada runner genera su propia clave de debug y el versionCode era 1, asi que

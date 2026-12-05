@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <mutex>
 
-REXCVAR_DEFINE_BOOL(s4_viewport_probe, true, "S4ep1-nx",
+REXCVAR_DEFINE_BOOL(s4_viewport_probe, false, "S4ep1-nx",
                     "Log only: log the callers of sub_821DAE18 (the 1280x720 viewport setup) for the ultrawide work. "
                     "The original runs unchanged.");
 

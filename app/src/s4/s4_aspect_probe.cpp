@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-REXCVAR_DEFINE_BOOL(s4_aspect_probe, true, "S4ep1-nx",
+REXCVAR_DEFINE_BOOL(s4_aspect_probe, false, "S4ep1-nx",
                     "Log only: once at startup, log where the game image holds the float constants of 16:9, "
                     "9:16, 1/1280, 1/720, 1280 and 720 (for the ultrawide work). No effect on the game.");
 

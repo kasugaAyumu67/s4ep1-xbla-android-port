@@ -10,6 +10,24 @@ de punto flotante legibles, en vez de desensamblar.
 
 ---
 
+## 2026-12-05: ultrawide por defecto y diagnostico apagado
+
+Confirmado en el telefono (log ic4.log): con video_mode 2772x1280, s4_scene_width_override = 2339 y
+s4_aspect_override = 2.16563, la imagen se ve bien (16:9 medido en pantalla, sin deformar, rendimiento normal:
+~57 swaps/s en picos, sin frames >33 ms).
+
+Cambios:
+- app/src/android/s4_app_android.cpp: kAndroidBuiltInConfig trae los valores del ultrawide para esta pantalla
+  (video_mode 2772x1280, scene 2339, aspect 2.165625). Otra pantalla necesita sus propios valores en sonic4.toml.
+- Sondas apagadas por defecto: s4_viewport_probe, s4_setup_probe y s4_aspect_probe (los overrides siguen activos,
+  no dependen de la sonda de log).
+- app/renut_config.toml: elide_lr_stores = true (vuelve la elision de LR).
+
+Pendiente: el ultrawide fijo a 2772x1280 no es general. Calcular el modo de video y el ancho de escena a partir
+del tamano real de la pantalla.
+
+---
+
 ## 2026-12-05: prueba del ancho de escena (+0) junto con el aspect (+40)
 
 Resultado del experimento de solo +40 (s4_aspect_override = 2.333333): el override se aplico (+40 = 2.33333 tras la

@@ -41,9 +41,7 @@ fp_moves_modeless = true
 # non_argument_as_local_keep (tools/diet_keep_list.py). WITH it: HANDOVER 1 (sub_8282B8C0 -> sub_82863528, a setjmp
 # env copy of r11, a volatile register nothing restores), read_before_write.py --volatile: 0.
 non_volatile_as_local = true
-# S4ep1-nx (2026-12-05): off for the viewport probe (app/src/s4/s4_viewport_probe.cpp reads ctx.lr, and with the
-# elision it always read 0). Back on after the caller list is known: the elision saves time per frame.
-elide_lr_stores = false
+elide_lr_stores = true
 non_volatile_as_local_keep = ["v64-v127"]
 # 471 ENTRY and 59 RET functions (tools/diet_keep_list.py, from tools/non_argument_audit.py).
 

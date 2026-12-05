@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <cstring>
 
-REXCVAR_DEFINE_BOOL(s4_setup_probe, true, "S4ep1-nx",
+REXCVAR_DEFINE_BOOL(s4_setup_probe, false, "S4ep1-nx",
                     "Log only: dump the global view setup structure (0x824F1378) that sub_82488C98 fills, "
                     "for the ultrawide work.");
 

@@ -55,6 +55,12 @@ msaa_level = 0
 renut_aspect_ratio = "Auto"
 frame_cap = "auto"
 banjo_deko3d_async_cache_reads = true
+# S4ep1-nx (2026-12-05): ultrawide by default. Guest video mode = the screen (2772x1280); the 3D scene is 2339x1080
+# (the screen's aspect 2.165625) instead of 1920x1080, drawn at view setup +0 and +40 (app/src/s4/s4_setup_probe.cpp).
+video_mode_width = 2772
+video_mode_height = 1280
+s4_scene_width_override = 2339
+s4_aspect_override = 2.165625
 )";
 
 }  // namespace

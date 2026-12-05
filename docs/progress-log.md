@@ -2,6 +2,18 @@
 
 Newest first.
 
+## 2026-12-05: el codegen borraba ctx.lr (para la sonda de llamadores)
+
+Primer log de s4_viewport_probe: ctx.lr vale 0 en todas las llamadas (una sola direccion "0x00000000", unas 600 llamadas
+por segundo). Causa: app/renut_config.toml tiene elide_lr_stores = true (el "diet" de TFU-nx), que quita las escrituras
+ctx.lr = <direccion de retorno> antes de cada bl. Para esta build de diagnostico se pone en false. Se vuelve a poner en
+true cuando se sepa la lista de llamadores, porque la elision ahorra trabajo por frame.
+
+Efecto secundario: con false el juego hace mas escrituras por frame y puede ir mas lento durante la sonda.
+Tambien la sonda usa un mutex por llamada; si el rendimiento cae mucho, quitar el log por llamada.
+
+---
+
 ## 2026-12-05: sonda de llamadores de sub_821DAE18 (solo log)
 
 El analisis estatico de default.xex (sonic4.log de la sonda anterior y default.pe) muestra que sub_821DAE18 lee

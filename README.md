@@ -8,13 +8,12 @@
 A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 Xbox Live Arcade, 2010), made with
 [ReXGlue](https://github.com/rexglue/rexglue-sdk) static recompilation
 
-## Status
+## What Works
 
--In development, the game boots with audio and the touch controls working but the game runs with a lot of inconsistencies in the performance
+-The full game from the start to the end with all of the special stages
 
--The audio is slowed and has bugs
+-The sound effects and the music working perfectly
 
--No release yet
 
 ## What you need
 

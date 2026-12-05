@@ -28,6 +28,10 @@
 
 REX_EXTERN(__imp__sub_82488958);
 
+namespace s4 {
+void AspectProbeOnce(uint8_t* base);  // src/s4/s4_aspect_probe.cpp
+}  // namespace s4
+
 namespace {
 std::atomic<uint32_t> g_pacer{0};
 
@@ -304,6 +308,7 @@ int64_t AddFrameSample(int64_t interval_ns, int64_t pacer_ns, int64_t cap_ns) {
 }  // namespace
 
 REX_HOOK_RAW(sub_82488958) {
+  s4::AspectProbeOnce(base);  // S4ep1-nx (2026-12-05): log only, once
   g_pacer.fetch_add(1, std::memory_order_relaxed);
   s4::g_pacer_entries.fetch_add(1, std::memory_order_release);
   MaybeReport();

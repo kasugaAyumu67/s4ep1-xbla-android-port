@@ -2,6 +2,41 @@
 
 Newest first.
 
+## 2026-12-05: ultrawide automatico desde el modo de video (sin compilar, sin probar en el telefono)
+
+Objetivo: ultrawide sin estirar y sin barras para cualquier pantalla, no solo 2772x1280.
+
+Correccion de la entrada "ultrawide por defecto": en el codigo actual kAndroidBuiltInConfig NO trae video_mode, escena
+ni aspect (solo el resto de la configuracion). Los cvars s4_scene_width_override y s4_aspect_override valen 0 por
+defecto. Por eso los valores de la pantalla de prueba tienen que estar en sonic4.toml del telefono. No se anadieron al
+built-in: forzarian 2772x1280 en todos los equipos.
+
+Cambio (app/src/s4/s4_setup_probe.cpp):
+- Nuevo cvar s4_ultrawide_auto (bool, por defecto true). Si el modo de video del invitado (video_mode_width x
+  video_mode_height, solo cuando estan puestos en la configuracion) es mas ancho que 16:9, tras cada sub_82488C98 escribe
+  la escena a altura 1080 y ancho 1080 x (ancho / alto), y el aspect de la proyeccion (+40, y +0 y +8 para el ancho) con
+  el mismo valor. La imagen llena la pantalla sin estirarse.
+- Sin video_mode configurado (1280x720 por defecto) o en 16:9 o mas estrecho: no cambia nada.
+- Los overrides manuales (s4_scene_width_override, s4_aspect_override) siguen mandando si estan distintos de 0.
+- Limite: aspect maximo 2.5 (pantallas 32:9 quedan con barras, el presentador las pone).
+
+Comprobacion hecha: la formula da 2338.9 para 2772x1280, frente al 2339 y 2.165625 que se vieron bien en el telefono
+(prueba en un programa aparte, no en el juego).
+
+Como usarlo en otra pantalla: en sonic4.toml poner video_mode_width y video_mode_height con el tamano de la pantalla
+en pixeles (por ejemplo 3440 y 1440). Ya no hacen falta los dos overrides.
+
+Pendiente:
+- Detectar el tamano de la pantalla sola al arrancar (hoy hay que escribirlo en sonic4.toml).
+- Fondos 2D: en la version de PC del juego (wsgf.org) los fondos se dibujan en 16:9 y se ven mal en ultrawide. Hay que
+  revisarlo en el telefono con esta version.
+- Probar: build por GitHub Actions, y en el log buscar "[setup probe] automatic ultrawide" y "scene width set".
+
+Fuentes consultadas: wsgf.org (Sonic 4 Episode I, pagina de widescreen: Hor+ con el FOV, ultrawide con fondos en 16:9);
+la nota de Xbox 360 en el foro de WSGF (EP1 corre de forma nativa a 1920x1080).
+
+---
+
 ## 2026-12-05: codegen.yml sube el codigo generado como artefacto
 
 Para el analisis del ultrawide: codegen.yml solo subia el log. Ahora sube app/generated y out/renut_image.bin como

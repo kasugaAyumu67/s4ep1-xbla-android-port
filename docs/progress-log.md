@@ -10,6 +10,23 @@ de punto flotante legibles, en vez de desensamblar.
 
 ---
 
+## 2026-12-05: experimento de aspect en la estructura global 0x824F1378
+
+La sonda anterior volcaba r3 por error; la estructura que escribe sub_82488C98 es el global 0x824F1378 (r31 =
+0x824F0000 + 4984): +32 = 1280, +36 = 720, +40 = 16/9. Lectores de +40: sub_8218FB58 (pase de render, llama dos veces
+a sub_821DAE18), sub_8215B778, sub_82154968, sub_82190270.
+
+Cambios en app/src/s4/s4_setup_probe.cpp:
+- Vuelca 0x824F1378 (no r3), las 4 primeras llamadas y cada 600.
+- Cvar s4_aspect_override (double, 0 = apagado): tras cada sub_82488C98 escribe ese ratio en +40. Prueba: 2.333333
+  para 21:9. Si la imagen se ensancha sin estirarse, esa es la fuente. Si el HUD o la UI se rompen, otros lectores
+  de +40 tambien dependen del 16:9 y hay que separarlos.
+
+Como probar: en sonic4.toml, [Display] o la seccion del cvar, poner s4_aspect_override = 2.333333. Buscar en el log
+"aspect override active". Tambien reiniciar la app para que tome el valor.
+
+---
+
 ## 2026-12-05: sonda de la estructura de sub_82488C98 (solo log)
 
 El codigo generado (artefacto codegen-generated) muestra que sub_82488C98 lee 16/9, 1/1280 y 1/720 de la tabla de

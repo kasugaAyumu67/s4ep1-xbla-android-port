@@ -94,9 +94,10 @@ Layout MakeLayout(float w, float h) {
   L.pause = {0.940f * w, 0.104f * h, 0.047f * h};
   L.back = {0.820f * w, 0.104f * h, 0.047f * h};
   L.menu = {0.700f * w, 0.104f * h, 0.047f * h};
-  // X and Y: 0.22 h from the jump button's centre, so the rings do not touch (the sum of the radii is 0.207 h).
-  L.x_btn = {L.action.x - 0.22f * h, L.action.y, 0.085f * h};
-  L.y_btn = {L.action.x, L.action.y - 0.22f * h, 0.085f * h};
+  // X and Y: the same size as BACK and MENU (0.047 h), placed 0.185 h from the jump button's centre: the rings
+  // do not touch (the radii sum to 0.169 h), and they sit close to the jump the way the art places them.
+  L.x_btn = {L.action.x - 0.185f * h, L.action.y, 0.047f * h};
+  L.y_btn = {L.action.x, L.action.y - 0.185f * h, 0.047f * h};
   return L;
 }
 

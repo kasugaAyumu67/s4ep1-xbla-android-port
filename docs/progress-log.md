@@ -2,6 +2,20 @@
 
 Newest first.
 
+## 2026-12-04 (noche 2): audio confirmado, X e Y al tamano de BACK/MENU, ultrawide pendiente
+
+- Audio: el usuario confirma que el pacer funciona "super bien" en el telefono.
+- Botones X e Y: radio 0,047 h (igual que BACK y MENU), a 0,185 h del salto (sin tocarse; 17-20 px de separacion).
+  Mismo tratamiento que BACK/MENU: anillo `action_ring`, amarillo al pulsar, etiqueta en el modo con arte. En el modo
+  plano (sin arte) BACK y MENU tampoco tienen etiqueta, asi que X e Y se quedan igual.
+- Ultrawide sin estirar: NO hecho. El presentador ya hace letterbox a 16:9 (`present_letterbox`), no estira. Para ver
+  mas escena hace falta que el juego enmarque mas ancho: cambiar la proyeccion 16:9 que calcula el juego (en Rayman son
+  las constantes 16/9 y 9/16 de UbiArt, en 0x8201EF58 y 0x8201EF5C). En S4 esas constantes estan en `default.xex` o en
+  `app/generated`, que no estan en el repo. Hace falta buscarlas en el juego y comprobar el modo de video del invitado
+  (`video_mode_width` ya existe, 1280 por defecto).
+
+---
+
 ## 2026-12-04 (tarde): orientacion horizontal fija y botones X e Y
 
 Pedido: solo horizontal, y botones X e Y al lado del salto.

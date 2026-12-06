@@ -2,18 +2,6 @@
 
 Newest first.
 
-## 2026-12-06: opacidad del touch como en la referencia (sin compilar)
-
-- app/src/android/s4_touch_pad.cpp: los anillos, el knob y la caja de pausa se dibujan con tinte kPadTint
-  (alfa 140 de 255, unos 55 %), para que se vea el juego por debajo. Antes salian a opacidad total. El valor sale
-  a ojo de la captura de referencia (Sonic 1 para iOS); se ajusta cambiando kPadTint.
-
-Pendiente: el HUD a los lados (puntaje y tiempo a la izquierda, vidas junto al boton de pausa). Es el HUD del juego,
-dibujado en su espacio 2D de 1280x720 con posiciones fijas. Hace falta ubicar el codigo que dibuja cada elemento
-en el codigo generado; todavia no esta mapeado.
-
----
-
 ## 2026-12-06: lectores de la estructura de vista y sonda para Splash Hill (solo log)
 
 Codigo generado (artefacto codegen-generated, subido por el usuario):

@@ -2,6 +2,42 @@
 
 Newest first.
 
+## 2026-12-06: opacidad del touch como en la referencia (sin compilar)
+
+- app/src/android/s4_touch_pad.cpp: los anillos, el knob y la caja de pausa se dibujan con tinte kPadTint
+  (alfa 140 de 255, unos 55 %), para que se vea el juego por debajo. Antes salian a opacidad total. El valor sale
+  a ojo de la captura de referencia (Sonic 1 para iOS); se ajusta cambiando kPadTint.
+
+Pendiente: el HUD a los lados (puntaje y tiempo a la izquierda, vidas junto al boton de pausa). Es el HUD del juego,
+dibujado en su espacio 2D de 1280x720 con posiciones fijas. Hace falta ubicar el codigo que dibuja cada elemento
+en el codigo generado; todavia no esta mapeado.
+
+---
+
+## 2026-12-06: lectores de la estructura de vista y sonda para Splash Hill (solo log)
+
+Codigo generado (artefacto codegen-generated, subido por el usuario):
+- sub_82488C98 es el unico sitio que lee el modo de video (XGetVideoMode). Todo lo demas sale de la estructura 0x824F1378.
+- +0 y +8 (ancho de escena) vienen de una constante de 1920; +4 y +12 (alto) de 1080; +32 y +36 (1280 y 720) son
+  constantes fijas del espacio 2D; +40 es el aspect 16:9 de la proyeccion.
+- El viewport de 1280x720 (sub_821DAE18) usa constantes de la imagen, no la estructura.
+- 46 sitios calculan la direccion de la estructura. La lista esta en docs/struct-readers.md.
+
+Cambios:
+- app/src/s4/s4_struct_probe.cpp (nuevo, solo log, cvar s4_struct_probe, apagado por defecto): registra las entradas
+  (r3, f1 a f4) y la estructura (+0, +4, +8, +40) de sub_8218FB58 (pase de render), sub_82489E70 (proyeccion) y los
+  lectores sub_82190270, sub_82191200, sub_82491F20, sub_82492198, sub_82492320, sub_824986E0, sub_82494268,
+  sub_82154968 y sub_8215B778.
+- app/CMakeLists.txt y app/CMakeLists-android.cmake: nuevo .cpp en la lista.
+- docs/struct-readers.md (nuevo): el mapeo estatico de los 46 sitios.
+
+Como probar: en sonic4.toml poner s4_struct_probe = true, jugar Splash Hill y buscar "[struct probe]" en el log.
+Sin compilar ni probar en el telefono todavia.
+
+Pendiente: leer cada lector para saber cual clampa la camara con el ancho de la escena.
+
+---
+
 ## 2026-12-05: ultrawide automatico desde el modo de video (sin compilar, sin probar en el telefono)
 
 Objetivo: ultrawide sin estirar y sin barras para cualquier pantalla, no solo 2772x1280.
@@ -24,7 +60,9 @@ Comprobacion hecha: la formula da 2338.9 para 2772x1280, frente al 2339 y 2.1656
 (prueba en un programa aparte, no en el juego).
 
 Como usarlo en otra pantalla: en sonic4.toml poner video_mode_width y video_mode_height con el tamano de la pantalla
-en pixeles (por ejemplo 3440 y 1440). Ya no hacen falta los dos overrides.
+en pixeles (por ejemplo 3440 y 1440). Ya no hacen falta los dos overrides. Si el config solo tiene window_width y
+window_height, el cambio los usa (mismo orden que el kernel en xboxkrnl_video.cpp: video_mode_* y luego window_*).
+Antes solo miraba video_mode_*, y con window_* en el config no se activaba nunca.
 
 Pendiente:
 - Detectar el tamano de la pantalla sola al arrancar (hoy hay que escribirlo en sonic4.toml).

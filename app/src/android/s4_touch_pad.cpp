@@ -325,8 +325,13 @@ void EnsureArt() {
   if (!a.ready) REXLOG_WARN("[pad] pad art did not decode; drawing plain shapes");
 }
 
+// Opacity of the touch art (rings, knob, pause box): about 55 % of the art's own alpha, so the game shows through it.
+// The reference screenshot (Sonic 1 for iOS) is the guide; 140 of 255 is the value used.
+constexpr ImU32 kPadTint = IM_COL32(255, 255, 255, 140);
+
 void Quad(ImDrawList* dl, const rex::ui::ImmediateTexture* tex, float cx, float cy, float half) {
-  dl->AddImage(reinterpret_cast<ImTextureID>(tex), ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half));
+  dl->AddImage(reinterpret_cast<ImTextureID>(tex), ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half),
+               ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), kPadTint);
 }
 
 void DrawArt(ImDrawList* dl, const Layout& D, float k) {

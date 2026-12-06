@@ -2,6 +2,41 @@
 
 Newest first.
 
+## 2026-12-06: ultrawide con la lógica a 16:9 (sin compilar en el teléfono, sin prueba en el dispositivo)
+
+Pedido: el ultrawide tiene que verse igual que 16:9 (misma escala vertical, misma HUD) con más escenario a los lados.
+El ultrawide anterior movía la cámara y rompía niveles porque los mismos valores de ancho (+0 y +8 de la vista) alimentan
+la proyección (que debe ser más ancha) y los límites de cámara y de carga (que deben seguir a 16:9). Otros ports de
+juegos 2D lo resuelven igual: los límites del nivel se quedan en 16:9 y solo se ensancha la vista (Castlevania: Belmont's
+Curse, DinoTale 32:9); Pokémon Legends Arceus (recomp) ensancha la proyección del juego y deja la HUD en su caja.
+
+Cambios:
+- app/src/s4/s4_struct_probe.cpp: los 8 lectores de la estructura de vista que no son la proyección ni el pase de render
+  (sub_82190270, sub_82191200, sub_82491F20, sub_82492198, sub_82492320, sub_824986E0, sub_82154968, sub_8215B778)
+  ven durante su llamada los valores de 16:9 (+0 = +8 = 1920, +40 = 16/9) si la vista es más ancha. Al salir se
+  restauran los valores que escribió el juego (LogicWidthScope). La proyección (sub_82489E70) y el pase de render
+  (sub_8218FB58) siguen con el ancho ultrawide.
+- Cvar s4_ultrawide_logic_mask (entero, por defecto 0xFF): un bit por lector, para probar cada uno en el teléfono sin
+  recompilar. 0 = ninguno (el comportamiento anterior).
+- app/src/s4/s4_setup_probe.cpp: s4_ultrawide_auto ahora por defecto apagado. Solo se activa poniendo video_mode y
+  s4_scene_width_override en sonic4.toml.
+
+Probado: solo la lógica del envoltorio, en un programa aparte con memoria simulada (la vista ultrawide se ve como
+1920 y 16/9 dentro de la llamada, y vuelve exacta al salir; con la máscara en 0 o con la vista en 16:9 no cambia nada).
+No se compiló el juego: el entorno no tiene fmt ni el NDK de Android.
+
+Pendiente, en orden:
+1. Prueba en Splash Hill con s4_struct_probe = true y el toml nuevo; comprobar que la cámara no se desplaza al borde
+   izquierdo al empezar el nivel (la franja negra del primer segundo del video anterior).
+2. Si sigue, bajar la máscara por bits para encontrar el lector que causa el desplazamiento.
+3. Fondos 2D: siguen a 16:9. Hay que ensancharlos (DinoTale lo hace con la reserva de tiles de fondo). No hecho.
+4. Confirmar en el log que s4_ultrawide_logic_mask y los +0 de la vista se ven como se espera en cada lector.
+
+Riesgo conocido: los hilos del juego leen la estructura sin bloqueo. Durante la llamada de un lector, otro hilo puede
+ver los valores de 16:9. Si aparece un parpadeo o una cámara a saltos, es lo primero que revisar.
+
+---
+
 ## 2026-12-06: lectores de la estructura de vista y sonda para Splash Hill (solo log)
 
 Codigo generado (artefacto codegen-generated, subido por el usuario):

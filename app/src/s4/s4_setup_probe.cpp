@@ -2,7 +2,7 @@
 // sub_82488C98 writes the view setup into a fixed global, 0x824F1378 (r31 = 0x824F0000 + 4984):
 // +32 = 1280, +36 = 720, +40 = 16/9. Readers of +40 include sub_8218FB58, the render pass that calls
 // sub_821DAE18. This hook calls the original unchanged, then:
-//  - s4_ultrawide_auto (default on): when the guest video mode (video_mode_width x video_mode_height) is wider
+//  - s4_ultrawide_auto (default OFF since 2026-12-06, it broke levels): when the guest video mode (video_mode_width x video_mode_height) is wider
 //    than 16:9, widens the 3D scene by itself: height stays 1080, width = 1080 x aspect, and the projection aspect
 //    (+40) is the same ratio, so the image fills the screen without stretching. Nothing changes at 16:9 or narrower,
 //    and nothing changes when the manual overrides below are set;
@@ -24,8 +24,9 @@ REXCVAR_DEFINE_BOOL(s4_setup_probe, false, "S4ep1-nx",
                     "Log only: dump the global view setup structure (0x824F1378) that sub_82488C98 fills, "
                     "for the ultrawide work.");
 
-REXCVAR_DEFINE_BOOL(s4_ultrawide_auto, true, "S4ep1-nx",
-                    "Widen the 3D view to the guest video mode when it is wider than 16:9 (scene height 1080, "
+REXCVAR_DEFINE_BOOL(s4_ultrawide_auto, false, "S4ep1-nx",
+                    "Widen the 3D view to the guest video mode when it is wider than 16:9 (default off: breaks camera limits; "
+                    "use s4_scene_width_override instead). Scene height 1080, "
                     "width 1080 x video_mode_width / video_mode_height, aspect the same). Off = manual overrides only.");
 
 REXCVAR_DEFINE_DOUBLE(s4_aspect_override, 0.0, "S4ep1-nx",

@@ -23,7 +23,7 @@ A native Android port of **Sonic the Hedgehog 4: Episode I** (Xbox 360 Xbox Live
 ## Installing
 
 1. Download `s4ep1-xbla.apk` from the Releases page and install it
-2. Select your zip with the data of your own copy of the game, the game starts automatically
+2. Select your zip with the data of your own copy of the game (default.xex and data.cpk), the game starts automatically
 
 ## Port menu
 
